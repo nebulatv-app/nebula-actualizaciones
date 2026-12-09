@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-09T03:03:53.559175+00:00",
+  "generatedAt": "2026-12-09T12:44:14.384453+00:00",
   "sourceApk": {
     "package": "com.dvex.movp",
     "versionCode": 90363,
@@ -37,8 +37,11 @@
       "https://raw.githubusercontent.com/dev-mplus01/mplus01T/main/db/list/items_up_r1796676967552.json.gz",
       "https://api.appsdevxp.com/db/items_up_r1796676967552.json.gz",
       "https://developerxploit.com/app/db/items_up_r1796676967552.json.gz"
-    ]
+    ],
+    "rokuFilename": "items_up_r1796676967552.roku.json",
+    "rokuSha256": "b4ad69fc122439d5b12c1694eea6b2df560d0b206cd5ff0dbbd4e38cb1986441",
+    "rokuSize": 5856223
   },
-  "profileHash": "5c8b582f13ac6afef5c01731054dc4e47ea9751f870b4c096c35b221294d3cb1",
-  "profileId": "fuente-17.5-90363-5c8b582f13ac"
+  "profileHash": "8560c144cbb8f5b3112310c929ccd3c506eced653900b1fb451e8709a4c625e1",
+  "profileId": "fuente-17.5-90363-8560c144cbb8"
 }
