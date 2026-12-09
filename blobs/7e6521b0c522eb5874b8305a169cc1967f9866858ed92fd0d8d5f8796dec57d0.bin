@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-09T02:34:03.207804+00:00",
+  "sourceApk": {
+    "package": "com.dvex.movp",
+    "versionCode": 90363,
+    "versionName": "17.5",
+    "baseUrl": "https://api.appsxploit.dev",
+    "certSha1": "BA89250E17180469CBB5CC9DFA087AE59FD7E008"
+  },
+  "direct": {
+    "proofPrefix": "MOVP-PRIVATE-CONTENT-V3\nlibraries-v1\n",
+    "proofA": "2afbcadd37ea1ae89bfb76eed3a7972c9cf7dd418401bf62e423108ad5fb7806",
+    "shareVlc": "b04e5719f3f0d3acd0c61d0e10384ae99d9881d449880c9cb06856b61ae4dcdb",
+    "shareMpv": "435bdfa79333e0d959bd6a2aedd2030bd932f83eb8b290628ac15b75b26cb17f"
+  },
+  "nebula": {
+    "workerBase": "https://movp-firestore-proxy.developerxploit.workers.dev",
+    "resolverUrl": "https://yandex-rescuer.developerxploit.workers.dev/api/get-yandex-link",
+    "firestoreDocBase": "https://firestore.googleapis.com/v1/projects/dev-movieplus/databases/(default)/documents/tv/",
+    "identityToolkitBase": "https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=",
+    "apkPackage": "com.dvex.movp",
+    "resolverAppVersion": "16.9",
+    "resolverAppVersionCode": "90315",
+    "workerHost": "movp-firestore-proxy.developerxploit.workers.dev",
+    "clientVersionCode": 90363,
+    "apkCertSha1": "BA89250E17180469CBB5CC9DFA087AE59FD7E008",
+    "movp2Path": "/v2/playback"
+  },
+  "catalog": {
+    "releaseId": "1796676967552",
+    "filename": "items_up_r1796676967552.json.gz",
+    "compressedSha256": "8080e729a9498a53cc6d53c5a1b94e899d03a337efa2904af6711f4de0acb106",
+    "uncompressedSha256": "267f4cb07fb004259301cf56b233b6053db76370c390d2a8f52f4669d57e494a",
+    "mirrors": [
+      "https://raw.githubusercontent.com/nebulatv-app/nebula-actualizaciones/main/perfil-fuente/items_up_r1796676967552.json.gz",
+      "https://raw.githubusercontent.com/dev-mplus01/mplus01T/main/db/list/items_up_r1796676967552.json.gz",
+      "https://api.appsdevxp.com/db/items_up_r1796676967552.json.gz",
+      "https://developerxploit.com/app/db/items_up_r1796676967552.json.gz"
+    ]
+  },
+  "profileHash": "5c8b582f13ac6afef5c01731054dc4e47ea9751f870b4c096c35b221294d3cb1",
+  "profileId": "fuente-17.5-90363-5c8b582f13ac"
+}
