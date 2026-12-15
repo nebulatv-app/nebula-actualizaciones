@@ -1,0 +1,155 @@
+'use strict';
+const Player=(()=>{
+ let active=false,phase="idle",epoch=0;
+ function cancelPending(){if(phase!=="preparing")return;epoch++;active=false;phase="idle";}
+ function normalizeSources(rawUrls, primaryUrl){
+  const seen=new Set();
+  const list=[];
+  for(const src of (rawUrls||[])){
+   if(!src||!src.url)continue;
+   const u=String(src.url).trim();
+   if(!u||seen.has(u))continue;
+   seen.add(u);
+   list.push({...src,url:u,name:String(src.name||'Original').trim()||'Original'});
+  }
+  if(primaryUrl&&!seen.has(primaryUrl)){
+   list.unshift({url:primaryUrl,name:'Original'});
+  }
+  const counts=new Map();
+  for(const s of list){
+   const key=s.name.toUpperCase();
+   counts.set(key,(counts.get(key)||0)+1);
+  }
+  const indices=new Map();
+  const labeled=list.map(s=>{
+   const key=s.name.toUpperCase();
+   if((counts.get(key)||0)<=1)return s;
+   const idx=(indices.get(key)||0)+1;
+   indices.set(key,idx);
+   return {...s,name:`${s.name} · Opción ${idx}`};
+  });
+  if(!primaryUrl)return labeled;
+  const chosen=labeled.find(s=>s.url===primaryUrl);
+  return chosen?[chosen,...labeled.filter(s=>s.url!==primaryUrl)]:labeled;
+ }
+ function save(data){
+  if(!data?.id||!(data.duration>0))return;
+  const activeSource=typeof data.source==='string'&&data.source?data.source:typeof data.url==='string'&&data.url?data.url:undefined;
+  Store.saveResume(data.type,data.id,{type:data.type,id:data.id,tmdbId:data.tmdbId,year:data.year,nextSeason:data.nextSeason,nextNumber:data.nextNumber,title:data.title,poster:data.poster,kind:data.kind,catalogUrl:data.catalogUrl,season:data.season||0,episode:data.episode||0,position:data.position,duration:data.duration,...(activeSource?{source:activeSource}:{})});
+  if(data.type==='tv'&&data.season&&data.episode&&data.position/data.duration>=0.85&&!Store.isEpisodeWatched('tv',data.id,data.season,data.episode)){
+   Store.toggleWatchedEpisode('tv',data.id,data.season,data.episode);
+  }
+ }
+ let warming=null;
+ window.addEventListener('nebulaProgress',event=>{
+  const data=event.detail;
+  save(data);
+  if(!warming||data?.type!=='tv'||data.duration<=60||data.position<=0)return;
+  const left=data.duration-data.position;
+  if(left>0&&left<=Math.min(90,data.duration/4)&&String(data.id)===String(warming.id)&&
+     Number(data.season)===Number(warming.season)&&Number(data.episode)===Number(warming.episode)){
+   warming.nextEpisode.prepare();
+  }
+ });
+ return {
+  init(){},
+  isPlaying:()=>active,
+  async open(item){
+   if(active)return;
+   active=true;phase="preparing";const token=++epoch;
+   // Capa de carga en la WebView hasta que la actividad nativa cubre la pantalla (o falla).
+   const launchInfo={title:item.title,art:item.backdrop||item.poster,season:item.season,episode:item.episode};
+   let launch=typeof App!=='undefined'&&typeof App.showLaunch==='function'?App.showLaunch({...launchInfo,onCancel:cancelPending}):null;
+   const endLaunch=()=>{if(launch!==null&&launch!==undefined&&typeof App!=='undefined')App.hideLaunch?.(launch);launch=null;};
+   let playNext=false,returned=false;
+   try{
+    await AndroidNative.flush();if(token!==epoch)return;
+    const saved=Store.getResume(item.type,item.id,item.season||0,item.episode||0);
+    const skip=item.type==='tv'?Store.getSkip('tv',item.id,item.season||0,item.episode||0):null;
+    const preferredUrl=item.url||saved?.source||'';
+    let sources=normalizeSources(item.urls,preferredUrl);
+    const playbackMode=NebulaCore.qualityMode(item.playbackMode||Store.settings.playbackMode);
+    if(playbackMode==='manual'&&document.body.classList.contains('platform-tv')&&sources.length>1&&!item.resumeDirect){
+     endLaunch();
+     const selected=await App.pickPlaybackSource(sources);
+     if(!selected||token!==epoch)return;
+     item={...item,url:selected.url};sources=normalizeSources(sources,selected.url);
+    }
+    // La sesión puede vencer en el selector de fuentes o antes de un reintento.
+    if(item.kind!=='trailer'){
+     if(typeof NebulaAccount==='undefined')return;
+     if(!NebulaAccount.hasAccess()){
+      endLaunch();
+      if(!await NebulaAccount.ensureAccess()||!NebulaAccount.hasAccess())return;
+     }
+    }
+    if(token!==epoch)return;phase='native';
+    // La actividad ya se está abriendo: la capa sigue visible, pero ya no se puede cancelar desde la WebView.
+    if(launch!==null&&launch!==undefined)launch=App.showLaunch({...launchInfo})??launch;
+    // La promesa de player.open se resuelve al cerrar el reproductor: la capa se retira en cuanto la
+    // actividad nativa tapa la WebView, para que no reaparezca un instante al volver.
+    const hideWhenCovered=()=>{if(document.hidden)endLaunch();};
+    document.addEventListener?.('visibilitychange',hideWhenCovered);
+    let result;
+    warming=item.nextEpisode?.prepare&&Store.settings.autoPlayNext!==false?item:null;
+    try{result=await AndroidNative.call('player.open',{
+     ...item,playbackMode,
+     preferenceProfile:Store.localProfile||'personal',
+     audioPreference:item.isAnime?(Store.settings.animeAudioPreference||'ja'):(Store.settings.audioPreference||'latino'),
+     subtitlesEnabled:item.isAnime?Store.settings.animeSubtitlesEnabled!==false:Store.settings.subtitlesEnabled===true,
+     autoSkipIntro:Store.settings.autoSkipIntro===true,
+     autoSkipCredits:Store.settings.autoSkipCredits===true,
+     autoDownloadNext:Store.settings.autoDownloadNext===true,
+     playerEngine:item.playerEngine||Store.settings.playerEngine||'auto',
+     nextEpisode:undefined,
+     nextDirect:(item.nextEpisode?.direct||[]).filter(s=>!s.isTorrent&&/^(nebula|movieplus)-source:\/\/registered\//.test(s.url))
+      .slice(0,12).map(({url,name,height,codec})=>({url,name,height,codec})),
+     nextSeason:item.nextEpisode?.season,nextNumber:item.nextEpisode?.episode,
+     nextEpisodeLabel:item.nextEpisode?.label||null,
+     skipConfigured:!!NebulaCore.introRange(skip),
+     skipStart:skip?Number(skip.start)||0:0,
+     skipEnd:skip?Number(skip.end)||0:0,
+     autoNext:Store.settings.autoPlayNext!==false,
+     position:saved?.duration>0&&saved.position/saved.duration>=0.95?0:saved?.position||0,
+     speed:Store.settings.defaultSpeed||1,
+     subFontSize:Store.settings.subFontSize||22,
+     subColor:Store.settings.subColor||'#FFFFFF',
+     subFont:Store.settings.subFont||'sans',
+     subPosition:Number(Store.settings.subPosition)||8,
+     sources
+    });returned=true;}finally{warming=null;document.removeEventListener?.('visibilitychange',hideWhenCovered);endLaunch();}
+    if(item.kind!=='local'&&item.kind!=='trailer'&&result?.preferenceProfile===(Store.localProfile||'personal')){
+     if(result.audioChanged)Store.setSetting(item.isAnime?'animeAudioPreference':'audioPreference',result.audioPreference);
+     if(result.subtitlesChanged)Store.setSetting(item.isAnime?'animeSubtitlesEnabled':'subtitlesEnabled',result.subtitlesEnabled);
+    }
+    if(result?.playbackMode&&item.kind!=='local')Store.setSetting("playbackMode",NebulaCore.qualityMode(result.playbackMode));
+    // Estilo de subtítulos elegido en el reproductor queda guardado para el próximo video.
+    if(Number(result?.subFontSize)>=10&&Number(result.subFontSize)<=40&&Number(result.subFontSize)!==Number(Store.settings.subFontSize))Store.setSetting("subFontSize",Number(result.subFontSize));
+    if(typeof result?.subColor==='string'&&/^#[0-9a-f]{6}$/i.test(result.subColor)&&result.subColor!==Store.settings.subColor)Store.setSetting("subColor",result.subColor);
+    if(typeof result?.subFont==='string'&&['sans','sans-bold','serif','mono'].includes(result.subFont)&&result.subFont!==Store.settings.subFont)Store.setSetting("subFont",result.subFont);
+    if(Number(result?.subPosition)>=4&&Number(result.subPosition)<=40&&Number(result.subPosition)!==Number(Store.settings.subPosition))Store.setSetting("subPosition",Number(result.subPosition));
+    if(result?.introEdited){if(result.introMarker)Store.setSkip(item.type,item.id,item.season||0,item.episode||0,result.introMarker.start,result.introMarker.end);else Store.removeSkip(item.type,item.id,item.season||0,item.episode||0);}
+    save(result);
+    playNext=Boolean(result?.playNext&&typeof item.nextEpisode?.open==='function');
+    await AndroidNative.flush();
+    // Publicar el punto final sin hacer esperar al siguiente capítulo.
+    if(result?.duration>0&&typeof NebulaAccount!=='undefined')NebulaAccount.syncLibrary?.({pull:false})?.catch(()=>{});
+   }catch(error){
+    if(token===epoch){
+     if(returned)App.toast('No se pudo guardar el progreso.');
+     else if(typeof App.playbackFailure==='function')App.playbackFailure(()=>Player.open(item));
+     else App.toast('No pudimos reproducir este título');
+    }
+   }finally{
+    endLaunch();
+    if(token===epoch){active=false;phase="idle";}
+   }
+   if(playNext)setTimeout(()=>item.nextEpisode.open(),60);
+   else if(token===epoch&&typeof App!=='undefined')App.refreshResumeCards?.();
+  },
+  cancelPending,
+  close(){cancelPending();},
+  toast:message=>App.toast(message),
+  loadSubtitleFromUrl(){App.toast('Usa el selector de subtítulos del reproductor nativo.');}
+ };
+})();
