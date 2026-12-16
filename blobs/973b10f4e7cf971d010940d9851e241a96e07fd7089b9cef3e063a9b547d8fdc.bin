@@ -1,0 +1,314 @@
+'use strict';
+
+// Format observed in ActivityVideo.qualitys (REA): label, size, link.
+const CatalogSources = (() => {
+  const identity=typeof MediaIdentity!=='undefined'?MediaIdentity:require('./core/media-identity.js');
+  const availability=typeof SourceAvailability!=='undefined'?SourceAvailability:require('./core/source-availability.js');
+  const catalogService=typeof SourceCatalog!=='undefined'?SourceCatalog:require('./core/catalog-service.js');
+  // Trackers públicos de la lista trackers_best (ngosang) que respondieron al saludo BEP 15 el 2026-11-28. El servidor
+  // puede mandar otra lista en /api/config/torrentio (setTrackers) para cambiarla sin actualizar la app.
+  const DEFAULT_TRACKERS = [
+    'udp://tracker.opentrackr.org:1337/announce', 'udp://open.stealth.si:80/announce', 'udp://tracker.torrent.eu.org:451/announce',
+    'udp://open.tracker.cl:1337/announce', 'udp://open.demonii.com:1337/announce', 'udp://explodie.org:6969/announce',
+    'udp://tracker.qu.ax:6969/announce', 'udp://tracker-udp.gbitt.info:80/announce', 'udp://tracker.bittor.pw:1337/announce',
+    'udp://tracker.corpscorp.online:80/announce', 'udp://tracker.ducks.party:1984/announce', 'udp://tracker.nyaa.vc:6969/announce',
+  ];
+  let publicTrackers = DEFAULT_TRACKERS;
+  function setTrackers(list) {
+    const valid = (Array.isArray(list) ? list : []).map(String).filter(value => /^(?:udp|https?|wss?):\/\/[^\s"<>]{3,200}$/i.test(value)).slice(0, 30);
+    publicTrackers = valid.length ? [...new Set(valid)] : DEFAULT_TRACKERS;
+    return publicTrackers;
+  }
+  function parse(urls, resolutions = '', options = {}) {
+    const labels = Array.isArray(resolutions) ? resolutions : String(resolutions).split(/[|,;/]+/).map(s => s.trim()).filter(Boolean);
+    return (Array.isArray(urls) ? urls : []).map((entry, i) => {
+      const object = entry && typeof entry === 'object' ? entry : {};
+      const parts = typeof entry === 'string' ? entry.split(',_,') : [];
+      const encoded = parts.length >= 3;
+      const link = String(encoded ? parts.slice(2).join(',_,') : (typeof entry === 'string' ? entry : object.url || object.link || '')).trim();
+      let url = '';
+      try {
+        const parsed = new URL(link);
+        if (['http:', 'https:', 'nebula-source:', 'movieplus-source:', 'nebula:'].includes(parsed.protocol)) url = parsed.href;
+        // Torrents: el enlace magnet se reproduce con el motor de la app (escritorio y Android).
+        else if (parsed.protocol === 'magnet:' && /[?&]xt=urn:btih:([a-f0-9]{40}|[a-z2-7]{32})(&|$)/i.test(link)) url = link;
+      } catch {}
+      // Formato de los complementos de Stremio: { infoHash, fileIdx } en vez de un enlace.
+      if (!url && /^[a-f0-9]{40}$/i.test(String(object.infoHash || ''))) {
+        const fileIdx = Number.isInteger(Number(object.fileIdx)) && object.fileIdx !== null && object.fileIdx !== '' ? `&fileIdx=${Number(object.fileIdx)}` : '';
+        const own = (Array.isArray(object.sources) ? object.sources : [])
+          .map((value) => String(value)).filter((value) => /^tracker:(udp|https?|wss?):\/\//i.test(value)).slice(0, 12).map((value) => value.slice(8));
+        // Torrentio casi nunca manda trackers (medido: 32 de 333 fuentes): se suman los públicos que responden.
+        const trackers = [...new Set([...own, ...publicTrackers])].slice(0, 20).map((value) => '&tr=' + encodeURIComponent(value)).join('');
+        url = `magnet:?xt=urn:btih:${String(object.infoHash).toLowerCase()}${fileIdx}${trackers}`;
+      }
+      return {
+        name: String(encoded ? parts[0] : object.name || object.quality || labels[i] || `Fuente ${i + 1}`),
+        size: String(encoded ? parts[1] : object.size || ''),
+        url,
+        unavailableReason: url ? '' : 'Enlace cifrado o inválido: pendiente de resolver',
+      };
+    }).filter(entry=>options.allowMagnets!==false||!String(entry.url||'').startsWith('magnet:')); // en el catalogo ({allowMagnets:false}) fuera los enlaces torrent; Torrentio los pide con allowMagnets:true
+  }
+  /**
+   * Salud de una fuente torrent: personas que comparten frente a la velocidad que exige el archivo
+   * (tamaño ÷ duración). Medido en un celular con 10 películas 4K: con 66-125 personas por cada MB/s
+   * necesario no hubo cortes; con 7-25 (4K de 8-9 GB compartidos por pocos) cortaba seguido.
+   * Sin datos de personas no se castiga.
+   */
+  function torrentHealth(source, runtimeMinutes = 0) {
+    const text = String(source?.size || '');
+    let seeders = Number(source?.seeders);
+    if (!(seeders >= 0)) { const match = /(\d+)\s*personas?/i.exec(text); seeders = match ? Number(match[1]) : -1; }
+    const sizeMatch = /(\d+(?:[.,]\d+)?)\s*(TB|GB|MB)\b/i.exec(text);
+    const sizeMB = sizeMatch ? Number(sizeMatch[1].replace(',', '.')) * ({ TB: 1048576, GB: 1024, MB: 1 })[sizeMatch[2].toUpperCase()] : 0;
+    const minutes = Number(runtimeMinutes) > 0 ? Number(runtimeMinutes) : 100;
+    const needMBps = sizeMB > 0 ? sizeMB / (minutes * 60) : 0;
+    const perNeed = seeders >= 0 && needMBps > 0 ? seeders / needMBps : -1;
+    // Una fuente de otro año (pack mal asociado por Torrentio) nunca cuenta como sana y va última entre las débiles.
+    if (source?.yearMismatch) return { seeders, sizeMB, needMBps, perNeed: -1, healthy: false };
+    const healthy = seeders < 0 || (seeders >= 20 && (needMBps <= 0 || perNeed >= 30));
+    return { seeders, sizeMB, needMBps, perNeed, healthy };
+  }
+  // «Multi Subs» son subtítulos, no audio: MULTI cuenta solo si no le sigue SUB/SUBS/SUBTITLE.
+  const TORRENTIO_LANGS=[[/\b(?:LAT|LATINO|LATAM|LATINOAMERICANO|ES-419|ES-MX)\b/i,'LAT'],[/\b(?:CAST|CASTELLANO|CASTILIAN|ES-ES)\b/i,'CAST'],[/\b(?:ESP|SPA|ESPA[ÑN]OL|SPANISH)\b/i,'ESP'],[/\bDUAL\b/i,'DUAL'],[/\b(?:ENG|ENGLISH|INGL[EÉ]S)\b/i,'ENG'],[/\b(?:JAP|JPN|JAPANESE)\b/i,'JAPONÉS'],[/\b(?:SUB|SUBS|VOSE|SUBTITULADO)\b/i,'SUB'],[/\bMULTI\d*\b(?![\s-]*(?:SUBS?|SUBTITLES?)\b)/i,'MULTI']];
+  // Packs de anime como los de Erai-raws: «[Multiple Subtitle] [ENG][POR-BR][SPA-LA][SPA]…» y Torrentio pone las banderas
+  // de esos subtítulos. Sin ninguna marca de audio (Dual/Multi Audio/Dubbed ni «Latino»/«Castellano» escritos), los
+  // idiomas son de subtítulos: el español pasa a «Subtítulos en español» y no se presenta como audio.
+  const SUBTITLE_LIST=/\bmulti(?:ple)?[\s-]*sub(?:s|titles?)?\b|\bmultisubs?\b|\bVOSTFR\b/i;
+  const AUDIO_MARK=/\b(?:dual|multi)[\s-]*(?:audio|dub)\b|\bdubbed\b|\bdual\b|\bLATINO\b|\bCASTELLANO\b|\bdual[\s-]*lat\b/i;
+  // Las banderas de Torrentio también incluyen los idiomas de los subtítulos.
+  const SUBTITLE_START=/\b(?:multi(?:ple)?[\s-]*)?(?:subs?|subt|subtitles?|subt[ií]tulos?|subtitulad[oa]s?|vose|vostfr)\b/i;
+  const SPANISH_CODES=new Set(['LAT','CAST','ESP']);
+  const TORRENTIO_FLAGS={'🇲🇽':'LAT','🇦🇷':'LAT','🇨🇴':'LAT','🇨🇱':'LAT','🇵🇪':'LAT','🇻🇪':'LAT','🇪🇸':'ESP','🇬🇧':'ENG','🇺🇸':'ENG','🇫🇷':'FRANCÉS','🇮🇹':'ITALIANO','🇩🇪':'ALEMÁN','🇵🇹':'PORTUGUÉS','🇧🇷':'PORTUGUÉS','🇯🇵':'JAPONÉS','🇰🇷':'COREANO'};
+  // Orden en el nombre: español primero, después dual/multi e inglés, otros idiomas (como mucho 2) y subtítulos al final.
+  const TORRENTIO_LANG_ORDER=['LAT','CAST','ESP','DUAL','MULTI','ENG','FRANCÉS','ITALIANO','ALEMÁN','PORTUGUÉS','JAPONÉS','COREANO','SUBES','SUB'];
+  function torrentioLanguages(text){
+    const found=new Set();
+    const raw=String(text||'');
+    const normalized=raw.replace(/[._|/()[\],·•]+/g,' ');
+    for(const [pattern,label] of TORRENTIO_LANGS)if(pattern.test(normalized))found.add(label);
+    const flags=(raw.match(/[\u{1F1E6}-\u{1F1FF}]{2}/gu)||[]).map(flag=>TORRENTIO_FLAGS[flag]).filter(Boolean);
+    const mentionsSpanish=[...found,...flags].some(code=>SPANISH_CODES.has(code));
+    const subs=SUBTITLE_START.exec(normalized);
+    const vose=/\bVOSE\b/i.test(normalized);
+    if(SUBTITLE_LIST.test(normalized)&&!AUDIO_MARK.test(normalized))return [mentionsSpanish||vose?'SUBES':'SUB'];
+    if(flags.length<=4)for(const code of flags)if(!SPANISH_CODES.has(code))found.add(code);
+    if(subs){
+      const audio=normalized.slice(0,subs.index),subtitles=normalized.slice(subs.index);
+      const spanishPatterns=TORRENTIO_LANGS.filter(([,code])=>SPANISH_CODES.has(code));
+      for(const [pattern,code] of spanishPatterns)if(!pattern.test(audio))found.delete(code);
+      if(vose||spanishPatterns.some(([pattern])=>pattern.test(subtitles))||(mentionsSpanish&&![...found].some(code=>SPANISH_CODES.has(code))))found.add('SUBES');
+      else found.add('SUB');
+    }
+    // «Subtítulos en español» ya dice que hay subtítulos.
+    if(found.has('SUBES'))found.delete('SUB');
+    // «Español» a secas sobra si ya se sabe cuál (latino o de España).
+    if(found.has('ESP')&&(found.has('LAT')||found.has('CAST')))found.delete('ESP');
+    const ordered=TORRENTIO_LANG_ORDER.filter(label=>found.has(label));
+    let others=0;
+    return ordered.filter(label=>!['FRANCÉS','ITALIANO','ALEMÁN','PORTUGUÉS','JAPONÉS','COREANO'].includes(label)||++others<=2);
+  }
+  // Torrentio a veces asocia un pack de otra película de la saga («Kung Fu Panda 4» → «Collection 2008-2016» o
+  // «Panda2BD1080.mkv»). Si el nombre menciona años (de 1900 al que viene), es de otra cuando ninguno es el de la película
+  // ±1. Si no menciona ninguno, vale solo si trae el título: muchas fuentes en español no ponen el año
+  // («Blade.Runner.2049.(Spanish.English.Subs)»; 2049 no es un año posible).
+  const plain = value => ` ${String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+  function yearMismatch(text, year, titles = [], thisYear = new Date().getFullYear()) {
+    if (!(year > 1900)) return false;
+    const years = (String(text || '').match(/(?<![\d×x])(?:19|20)\d{2}(?![\d×x])/gi) || []).map(Number).filter(y => y <= thisYear + 1);
+    if (years.length) return !years.some(y => Math.abs(y - year) <= 1);
+    const haystack = plain(text);
+    return !(titles || []).some(title => plain(title).trim().length >= 3 && haystack.includes(plain(title)));
+  }
+  function genericEpisodeTitle(name) {
+    const t=String(name||'').trim();
+    return !t || /^(.{2,})_\1\s*\d+$/i.test(t) || /^(?:null|tba|tbd|untitled|(?:episodio|episode|cap[ií]tulo|ep\.?|cap\.?)\s*#?\s*\d+|\d{1,4})$/i.test(t) ||
+      /(?:^|[\s_])(?:[ts]\d{1,3}[\s_.-]?[ex_]?\d{1,5}|\d{1,2}x\d{1,5})$/i.test(t);
+  }
+
+  // An absolute season can start at 892 in TMDB but at 1 in the provider.
+  // Only translate a contiguous sequence if the catalog actually uses local numbers.
+  function seasonNumbering(rows,catalog) {
+    if(!rows?.length||!catalog?.length)return rows;
+    const first=Number(rows[0].episode);
+    const numbers=catalog.map(e=>Number(e.episode));
+    if(first<=1||!numbers.includes(1)||numbers.some(n=>n>rows.length)||
+       !rows.every((e,i)=>Number(e.episode)===first+i))return rows;
+    return rows.map((e,i)=>({...e,episode:i+1}));
+  }
+
+  function episodeCard(row,meta) {
+    const e={...row};
+    const still=meta?.still||meta?.stillPath||e.still||e.stillPath||null;
+    const own=!genericEpisodeTitle(e.name)?e.name:'';
+    const title=!genericEpisodeTitle(meta?.name)?meta.name:'';
+    e.name=(meta?.translatedFallback?own||title:title||own)||'Episodio '+e.episode;
+    return {...e,still,stillPath:still,overview:meta?.overview||e.overview||'',
+      air:meta?.air||e.air||'',runtime:meta?.runtime||e.runtime,rating:meta?.rating??e.rating??null};
+  }
+
+  /**
+   * Torrentio numera los episodios como IMDb (Cinemeta) y la app los recibe numerados como TMDB. En anime no coinciden
+   * (medido: 8 de 11 populares). One Piece en TMDB numera absoluto dentro de cada temporada (T2 = 62…77) e IMDb tiene T1 de
+   * 8; en Naruto TMDB T2E1 es el episodio 53 e IMDb T2E1 el 36. Se traduce por fecha de emisión (exacta al día en lo
+   * medido) y, sin fecha, por número absoluto; el absoluto solo se corre con los años (One Piece 1122: +174 días).
+   * target: {season, episode, airDate, sameDayIndex, absolute}; videos: [{season, episode, released}] de Cinemeta.
+   */
+  function mapEpisode(target, videos) {
+    const original = { season: Number(target?.season), episode: Number(target?.episode), how: 'igual' };
+    const list = (videos || []).filter(v => v.season > 0 && v.episode > 0).sort((a, b) => a.season - b.season || a.episode - b.episode);
+    if (!list.length) return original;
+    const day = value => { const time = Date.parse(String(value || '').slice(0, 10)); return Number.isFinite(time) ? time / 864e5 : NaN; };
+    const air = day(target?.airDate);
+    const same = list.find(v => v.season === original.season && v.episode === original.episode);
+    // El mismo número en los dos y la misma fecha (±3 días, o sin fecha para comparar): no hay nada que traducir.
+    if (same && (!Number.isFinite(air) || !Number.isFinite(day(same.released)) || Math.abs(day(same.released) - air) <= 3)) return original;
+    if (Number.isFinite(air)) {
+      for (const tolerance of [1, 3]) {
+        const near = list.filter(v => Math.abs(day(v.released) - air) <= tolerance);
+        if (near.length) {
+          // Dos episodios el mismo día (estrenos dobles): el mismo orden que en TMDB.
+          const pick = near[Math.max(0, Number(target?.sameDayIndex) || 0)];
+          // Dos guías pueden discrepar por una semana. Nunca usar el capítulo vecino.
+          if (!pick || (pick.season === original.season && Math.abs(pick.episode - original.episode) === 1)) return original;
+          return { season: pick.season, episode: pick.episode, how: 'fecha' };
+        }
+      }
+    }
+    const absolute = Number(target?.absolute);
+    const pick = list[absolute - 1];
+    if (pick && (pick.season !== original.season || Math.abs(pick.episode - original.episode) !== 1)) return { season: pick.season, episode: pick.episode, how: 'absoluto' };
+    return original;
+  }
+  function audioPriority(languages){
+    if(languages.includes('LAT'))return 4;
+    if(languages.includes('CAST'))return 3;
+    if(languages.includes('ESP'))return 2;
+    return languages.some(code=>['DUAL','MULTI','SUBES'].includes(code))?1:0;
+  }
+  function torrentSizeBytes(text) {
+    const m = /(?:💾\s*|^)(\d+(?:[.,]\d+)?)\s*(TB|GB|MB)\b/i.exec(text);
+    return m ? Number(m[1].replace(',', '.')) * ({ TB: 1024 ** 4, GB: 1024 ** 3, MB: 1024 ** 2 })[m[2].toUpperCase()] : 0;
+  }
+  // Las versiones 4K dobladas pueden superar 10 GB y tener pocos pares.
+  // La precarga medirá la disponibilidad real y permitirá cambiar de fuente.
+  function peerflixExtras(peerflix, torrentio, { maxBytes = 10 * 1024 ** 3, limit = 5, movie = false } = {}) {
+    const known = new Set((torrentio || []).map(stream => String(stream?.infoHash || '').toLowerCase()).filter(Boolean));
+    const candidates=[];
+    for(const stream of (peerflix || [])){
+      const hash = String(stream?.infoHash || '').toLowerCase();
+      const text = `${stream?.name || ''}\n${stream?.title || stream?.description || ''}`;
+      const seeders = Number((/👤\s*(\d+)/.exec(text) || [])[1] ?? -1);
+      const priority = audioPriority(torrentioLanguages(text));
+      if (!/^[a-f0-9]{40}$/.test(hash) || known.has(hash) || /\b(?:3D|REMUX)\b/i.test(text) || seeders <= 0) continue;
+      const fourK = /\b(?:2160p?|4k|uhd)\b/i.test(text);
+      if (priority < 2 && !(movie && fourK)) continue;
+      if (!movie && torrentSizeBytes(text) > (fourK ? 20 * 1024 ** 3 : maxBytes)) continue;
+      if (!fourK && seeders < 20) continue;
+      known.add(hash);
+      candidates.push({stream, fourK, priority:fourK&&movie?5:fourK?priority+4:priority, seeders});
+    }
+    return candidates.sort((a,b)=>b.priority-a.priority||b.seeders-a.seeders).filter((c,i)=>i<limit||(movie&&c.fourK)).map(c=>c.stream);
+  }
+  const topQualities = catalogService.topQualities;
+  const sourceRank = catalogService.sourceRank;
+  function availabilityLabel(item, inCatalog = false) {
+    if (item.kind === 'nebula') return 'Nébula · Ver fuentes';
+    if (item.type === 'tv') return inCatalog || item.kind === 'catalog' ? 'Fuentes por capítulo' : 'Consultar capítulos';
+    return item.source || item.kind === 'jellyfin' ? 'Original' : 'Consultar fuentes';
+  }
+  function isTestCatalog(url) {
+    try {const parsed=new URL(url);return parsed.protocol==='http:' && ['127.0.0.1','localhost'].includes(parsed.hostname) && parsed.port==='18765' && parsed.pathname==='/catalog.json';}catch{return false;}
+  }
+  function certification(data,type,region){
+    const movie=type==='movie', rows=data?.[movie?'release_dates':'content_ratings']?.results||[];
+    for(const country of new Set([region,'MX','AR','ES','US'])){
+      for(const row of rows){
+        if(row.iso_3166_1!==country)continue;
+        const labels=movie?(row.release_dates||[]).map(d=>d.certification):[row.rating];
+        const rating=labels.find(value=>typeof value==='string'&&value.trim()&&value!=='null');
+        if(rating)return rating.trim()+' ('+country+')';
+      }
+    }
+    return '';
+  }
+  function futureMovie(item,today){
+    if(item?.type!=='movie')return false;
+    for(const value of [item.releaseDate,item.raw?.release_date,item.raw?.date]){
+      const date=String(value||'').slice(0,10);
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(date))continue;
+      const parsed=new Date(date+'T00:00:00Z');
+      if(Number.isFinite(+parsed)&&parsed.toISOString().slice(0,10)===date)return date>today;
+    }
+    return /^\d{4}$/.test(String(item.year))&&Number(item.year)>Number(today.slice(0,4));
+  }
+  function homeSection(item,today,availability){
+    if(futureMovie(item,today))return 'upcoming';
+    return availability==='unavailable'?'hidden':'regular';
+  }
+  // Respaldo editorial. Solo sustituye el texto exacto que se revisó.
+  const catalogEs=typeof NebulaCore!=='undefined'?NebulaCore.catalogEs:
+    (typeof require==='function'?require('./generated/core/src').catalogEs:null);
+  // Solo ocultar una referencia errónea si la ficha correcta está en la misma búsqueda.
+  function verifiedResults(items,idFor){
+    const conflicts=catalogEs?.conflicts;
+    if(!conflicts)return items;
+    return items.filter(item=>{
+      if(!['catalog','nebula'].includes(item.kind))return true;
+      const row=conflicts[item.type+':'+idFor(item)];
+      if(!row||row.year!==String(item.year)||item.title?.trim().toLowerCase()!==row.alias.toLowerCase())return true;
+      return !items.some(other=>other.type===item.type&&String(other.year)===row.year&&
+        ['catalog','tmdb'].includes(other.kind)&&String(idFor(other))===row.verifiedId);
+    });
+  }
+  // El identificador de reproducción pertenece al proveedor. Solo los metadatos usan TMDB.
+  function catalogRecord(item){
+    if(!item||!['catalog','nebula'].includes(item.kind)||item.catalogUrl&&item.catalogUrl!=='nebula:catalog')return null;
+    const record=catalogEs?.records?.[item.type+':'+item.id];
+    return record&&record.year===String(item.year||'')&&record.alias.toLowerCase()===item.title?.trim().toLowerCase()?record:null;
+  }
+  function withCatalogRecord(item){
+    const row=catalogRecord(item);
+    if(!row)return item;
+    const identities=(item.identities||[]).filter(identity=>identity.providerId!=='tmdb');
+    if(row.imdb)return {...item,imdbId:row.imdb,runtime:row.minutes,identities:[...identities,{providerId:'imdb',id:row.imdb}]};
+    if(!row.artOnly)identities.push({providerId:'tmdb',id:String(row.tmdb)});
+    const image=path=>path&&'https://image.tmdb.org/t/p/w500'+path;
+    const cover=row.cover&&!item.poster?'../assets/catalogo/'+row.cover:'';
+    const changed=row.displayYear&&row.displayYear!==String(item.year);
+    const title=row.title||item.title;
+    return {...item,identities,tmdbId:row.artOnly?null:row.tmdb,artOnly:!!row.artOnly,
+      title,aliases:[...new Set([...(item.aliases||[]),item.title])],
+      poster:image(row.poster)||cover||item.poster,backdrop:image(row.backdrop)||item.backdrop,
+      rating:changed?null:item.rating,year:row.displayYear||item.year,runtime:row.minutes||item.runtime,
+      ...(changed?{releaseDate:'',othersNames:''}:{})};
+  }
+  function localTitle(item,id,language){
+    if(!/^es/i.test(language))return item;
+    const correction=catalogEs?.titles?.[item.type+':'+id];
+    return correction&&String(item.year)===correction.year&&item.title?.toLowerCase()===correction.alias.toLowerCase()?
+      {...item,title:correction.title}:item;
+  }
+  function localEpisodeTitle(id,season,entry,language){
+    if(!/^es/i.test(language)||!entry.translatedFallback)return entry.name;
+    const row=catalogEs?.episodes?.[[id,season,entry.episode].join(':')];
+    return row&&row.original===entry.name?row.title:entry.name;
+  }
+  function compatibleLabel(item,meta){
+    if(!item||!meta||item.type!==meta.type||!meta.title||item.year&&meta.year&&String(item.year)!==String(meta.year))return false;
+    if(item.poster||meta.poster||meta.overview||meta.hasDetails)return true;
+    // Sin arte ni sinopsis, un identificador equivocado puede apuntar a otra obra del mismo año.
+    const parts=name=>identity.normalizeTitle(String(name||'')).split(' ').filter(w=>w.length>=4);
+    const words=parts(item.title);
+    return identity.normalizeTitle(item.title||'')===identity.normalizeTitle(meta.title)||parts(meta.title).some(w=>words.includes(w));
+  }
+  function catalogLabel(item,meta){
+    if(!compatibleLabel(item,meta))return item;
+    return {...item,title:meta.title,originalTitle:meta.originalTitle||item.originalTitle,
+      rating:meta.rating||item.rating,poster:meta.poster||item.poster,backdrop:meta.backdrop||item.backdrop,
+      overview:meta.overview||item.overview,releaseDate:meta.releaseDate||item.releaseDate};
+  }
+  return { certification, futureMovie, homeSection, catalogRecord, withCatalogRecord, verifiedResults, catalogLabel, compatibleLabel, localTitle, localEpisodeTitle, parse, torrentSizeBytes, setTrackers, topQualities, sourceRank, torrentHealth, torrentioLanguages, audioPriority, yearMismatch, genericEpisodeTitle, seasonNumbering, episodeCard, mapEpisode, peerflixExtras, availabilityLabel, identity, availability, isTestCatalog, catalogService };
+})();
+if (typeof module !== 'undefined') module.exports = CatalogSources;
