@@ -1,0 +1,236 @@
+'use strict';
+const AppUpdates=(()=>{
+ let snapshot={state:'current',nativeVersion:'',supported:false},busy='',installNotice='',autoApplying=false,started=false,lastCheck=0,notified=0,readyWatch=null;
+ const call=operation=>Platform.updatesCall(operation);
+ function cleanVer(value){return String(value||'').split('+')[0].trim();}
+ function installedVer(){return cleanVer(snapshot.nativeVersion)||cleanVer(String(document.getElementById?.('appVersionLabel')?.textContent||'').replace(/^v\s*/,''));}
+ function nextVer(){return cleanVer(snapshot.latestVersion)||cleanVer(snapshot.version)||cleanVer(snapshot.nativeVersion);}
+ function isPlayerOpen(){
+  const player=document.getElementById?.('playerLayer');
+  return Boolean(player&&!player.classList?.contains?.('hidden'));
+ }
+ function message(){
+  if(snapshot.state==='preview')return 'Para actualizarla, instala otro APK de prueba.';
+  if(busy==='native')return 'Descargando y verificando la actualización…';
+  if(busy==='apply')return 'Aplicando la actualización…';
+  if(busy)return snapshot.state==='downloading'?'Descargando actualización…':'Buscando actualizaciones…';
+  if(snapshot.state==='native_required'){
+   if(installNotice)return installNotice;
+   const cur=installedVer();
+   return cur?`Tienes la versión ${cur} instalada. Instala el nuevo paquete para actualizar.`:'Hay una nueva versión completa disponible.';
+  }
+  if(snapshot.state==='ready')return 'Mejoras descargadas: se aplicarán solas al terminar la reproducción.';
+  return {current:'La aplicación está al día.',recovered:'Se restauró la versión anterior porque la última actualización no terminó de iniciar.',disabled:'Las actualizaciones se comprueban en la aplicación instalada.',error:'No se pudo buscar la actualización. Revisa tu conexión y vuelve a intentar.'}[snapshot.state]||'';
+ }
+ function title(){
+  const installed=installedVer();
+  if(snapshot.state==='preview')return ('Versión de prueba '+installed).trim();
+  if(snapshot.state==='native_required'){
+   const v=nextVer();
+   if(v&&v!==installed)return 'Nueva versión '+v+' disponible';
+   return 'Nueva actualización disponible';
+  }
+  return installed?'Versión instalada: '+installed:'Actualizaciones';
+ }
+ function refresh(){
+  const text=document.getElementById('updateStatus'),version=document.getElementById('updateVersion'),check=document.getElementById('updateCheck'),apply=document.getElementById('updateApply'),hint=document.getElementById('updateHint');
+  const active=document.activeElement;
+  const needsFullInstall=snapshot.state==='native_required';
+  const pending=needsFullInstall||snapshot.state==='preview';
+  const msg=message();
+  const v=nextVer();
+  document.querySelector?.('.set-card-updates')?.classList?.toggle('update-pending',needsFullInstall);
+  if(text){text.textContent=msg;text.hidden=!msg;text.classList?.toggle?.('hidden',!msg);}if(version)version.textContent=title();
+  if(hint){hint.hidden=pending;hint.classList.toggle('hidden',pending);}
+  if(check){
+   check.disabled=!snapshot.supported;
+   check.setAttribute?.('aria-disabled',String(check.disabled||Boolean(busy)));
+   (check.querySelector?.('.update-check-label')||check).textContent=
+    snapshot.state==='downloading'?'Descargando…':busy?'Buscando…':'Buscar actualizaciones';
+   check.hidden=pending;
+   check.classList.toggle('hidden',pending);
+  }
+  const installed=installedVer();
+  const isNewVer=Boolean(v&&v!==installed);
+  if(apply){
+   apply.hidden=!needsFullInstall;
+   apply.classList.toggle('hidden',!needsFullInstall);
+   // Mantener el foco sobre la acción mientras trabaja. apply() bloquea la repetición.
+   apply.setAttribute?.('aria-disabled',String(Boolean(busy)));
+   apply.textContent=busy?'Preparando…':isNewVer?'Actualizar a '+v:'Actualizar versión completa';
+  }
+  refreshGate();
+  if(active&&((active===check&&pending)||(active===apply&&!needsFullInstall)||active.id==='forceUpdateBtn'&&!mandatory())){
+   focusUpdateAction();
+  }
+ }
+ function focusUpdateAction(){
+  if(mandatory()||isPlayerOpen())return;
+  const action=document.getElementById(snapshot.state==='native_required'?'updateApply':'updateCheck');
+  if(action&&!action.hidden&&!action.disabled)action.focus?.();
+ }
+ let waitForPlayer=null;
+ function mandatory(){return snapshot.state==='native_required'&&snapshot.forceUpdate;}
+ function refreshGate(){
+  let gate=document.getElementById('forceUpdateGate');
+  // Un modal sobre el vídeo impediría cerrarlo y el instalador requiere que se cierre.
+  if(!gate&&mandatory()&&isPlayerOpen()){
+   if(!waitForPlayer){
+    waitForPlayer=new MutationObserver(refreshGate);
+    waitForPlayer.observe(document.getElementById('playerLayer'),{attributes:true,attributeFilter:['class']});
+   }
+   return;
+  }
+  if(waitForPlayer){waitForPlayer.disconnect();waitForPlayer=null;}
+  if(!mandatory()){
+   if(gate){gate.close();gate.remove();}
+   return;
+  }
+  if(!gate){
+   gate=document.createElement('dialog');
+   gate.id='forceUpdateGate';
+   gate.setAttribute('role','alertdialog');
+   gate.setAttribute('aria-modal','true');
+   gate.setAttribute('aria-labelledby','forceUpdateTitle');
+   gate.setAttribute('aria-describedby','forceUpdateDetail');
+   gate.innerHTML='<h2 id="forceUpdateTitle">Actualización obligatoria</h2>'+
+    '<p id="forceUpdateDetail"></p><p id="forceUpdateStatus" role="status" aria-live="polite"></p>'+
+    '<button type="button" class="btn primary" id="forceUpdateBtn" autofocus>Actualizar ahora</button>';
+   gate.addEventListener('cancel',event=>event.preventDefault());
+   gate.addEventListener('keydown',event=>event.stopPropagation());
+   gate.querySelector('button').onclick=apply;
+   document.body.appendChild(gate);
+  }
+  const v=nextVer(),installed=installedVer();
+  gate.querySelector('#forceUpdateDetail').textContent=(installed?'Tu versión ('+installed+') ya no es compatible. ':'')+
+   'Instala Nébula'+(v?' '+v:'')+' para continuar.';
+  const status=gate.querySelector('#forceUpdateStatus');
+  const msg=busy?message():installNotice;
+  if(status.textContent!==msg)status.textContent=msg;
+  const action=gate.querySelector('button');
+  action.setAttribute('aria-disabled',String(Boolean(busy)));
+  action.textContent=busy?'Preparando…':'Actualizar ahora';
+  if(!gate.open){gate.showModal();action.focus();}
+ }
+ function notify(){
+  if(mandatory()){refreshGate();return;}
+  // Solo avisar cuando hace falta instalar una nueva versión completa; las mejoras menores se aplican solas.
+  if(snapshot.state!=='native_required'||snapshot.silentPending||notified===snapshot.sequence||document.hidden)return;
+  if(isPlayerOpen())return;
+  notified=snapshot.sequence;
+  const v=nextVer(),installed=installedVer();
+  App.toastAction(v&&v!==installed?'Nueva versión '+v+' disponible':'Nueva actualización disponible','Ver',()=>openSettings());
+ }
+ function stopReadyWatch(){if(readyWatch){clearInterval(readyWatch);readyWatch=null;}}
+ function scheduleReadyWatch(){
+  if(readyWatch||snapshot.state!=='ready')return;
+  readyWatch=setInterval(()=>{
+   if(snapshot.state!=='ready'){stopReadyWatch();return;}
+   if(!document.hidden&&!isPlayerOpen())autoApplyIfReady();
+  },5000);
+ }
+ async function autoApplyIfReady(){
+  if(snapshot.state!=='ready'||busy||autoApplying||document.hidden||isPlayerOpen())return false;
+  autoApplying=true;stopReadyWatch();
+  try{
+   if(typeof AndroidNative!=='undefined')await AndroidNative.flush();
+   await call('apply');
+   return true;
+  }catch{
+   autoApplying=false;
+   return false;
+  }
+ }
+ async function check(manual=false){
+  if(busy||snapshot.state==='preview'||typeof Platform.updatesCall!=='function')return;
+  const required=mandatory()&&snapshot;
+  busy='check';installNotice='';refresh();
+  try{
+   const result=await call('check');
+   if(required&&result.state==='error')throw new Error();
+   snapshot=result;lastCheck=Date.now();
+   if(snapshot.state==='available'){snapshot.state='downloading';refresh();snapshot=await call('download');}
+   if(manual&&snapshot.state==='current')App.toast('La aplicación está al día.');
+  }catch{
+   // Una interrupción de red no reemplaza una oferta obligatoria ya recibida.
+   if(required){snapshot=required;installNotice='No se pudo consultar la actualización. Revisa tu conexión y vuelve a intentar.';}
+   else snapshot={...snapshot,state:'error'};
+   if(manual&&!required)App.toast('No se pudo buscar la actualización. Vuelve a intentar.');
+  }
+  finally{
+   busy='';refresh();
+   if(snapshot.state==='ready'){
+    const applied=await autoApplyIfReady();
+    if(!applied)scheduleReadyWatch();
+   }else{
+    stopReadyWatch();notify();
+   }
+  }
+ }
+ function installMessage(value){
+  const detail=String(value||'').trim();
+  // Una excepción de red puede contener una dirección privada o un enlace temporal.
+  if(!detail||detail.length>240||/token|authorization|bearer |:\/\/|[\\/?]|[\r\n]|^no se pudo completar la operaci[oó]n$/i.test(detail)){
+   return 'No se pudo aplicar la actualización. Tu versión actual se conserva.';
+  }
+  return detail;
+ }
+ function showInstallNotice(text){
+  installNotice=text;
+  if(!mandatory()&&!document.hidden)App.toast(text);
+ }
+ async function apply(){
+  if(busy||snapshot.state==='preview')return;
+  if(document.hidden||isPlayerOpen()){
+   showInstallNotice('Cierra la reproducción antes de aplicar la actualización.');
+   refresh();return;
+  }
+  busy=snapshot.state==='native_required'?'native':'apply';
+  installNotice='';refresh();
+  try{
+   if(typeof AndroidNative!=='undefined')await AndroidNative.flush();
+   if(busy==='native'){
+    const next=await call('native');
+    if(next&&typeof next==='object'){
+     snapshot={...snapshot,...next};
+     if(next.installState==='installer_opened'){
+      installNotice='Confirma la actualización en el instalador de Android. Si cancelaste, pulsa Actualizar de nuevo.';
+     }else if(next.message)showInstallNotice(installMessage(next.message));
+    }
+    return;
+   }
+   await call('apply');
+  }catch(error){showInstallNotice(installMessage(error?.message));}
+  finally{busy='';refresh();}
+ }
+ function html(){return '<div class="set-card set-card-updates"><h2><svg class="set-head-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12 M7 10l5 5 5-5 M5 21h14"/></svg>Actualizaciones</h2><div class="update-summary"><span class="update-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12 M7 10l5 5 5-5 M5 21h14"/></svg></span><div class="update-copy"><h3 id="updateVersion"></h3><p id="updateStatus" role="status" aria-live="polite">Consultando la versión instalada…</p></div></div><p class="hint" id="updateHint">Las mejoras menores se instalan solas. Solo te avisaremos cuando haga falta actualizar la aplicación completa.</p><div class="m-actions set-actions-start"><button type="button" class="btn" id="updateCheck"><svg class="set-btn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66 M20 4v4h-4"/></svg><span class="update-check-label">Buscar actualizaciones</span></button><button type="button" class="btn primary" id="updateApply" hidden>Actualizar ahora</button></div></div>';}
+ function bind(){const checkButton=document.getElementById('updateCheck'),applyButton=document.getElementById('updateApply');if(checkButton)checkButton.onclick=()=>check(true);if(applyButton)applyButton.onclick=apply;refresh();}
+ async function openSettings(){
+  if(isPlayerOpen()){App.toast('Cierra la reproducción para ver las actualizaciones.');return;}
+  await App.go('settings');
+  focusUpdateAction();
+  document.getElementById('updateStatus')?.closest('.set-card-updates')?.scrollIntoView({block:'center'});
+ }
+ async function fromNotification(){
+  // El puente consume la solicitud una sola vez, incluso durante el arranque de la WebView.
+  if(!await call('target').catch(()=>false))return false;
+  await openSettings();
+  await check(true);
+  return true;
+ }
+ async function start(){
+  if(started||typeof Platform.updatesCall!=='function')return;started=true;
+  try{snapshot=await call('status');if(snapshot.supported)snapshot=await call('confirm');refresh();}catch{return;}
+  if(snapshot.state==='preview')return;
+  if(Platform.isAndroid){
+   window.addEventListener('nebulaUpdates',fromNotification);
+   if(await fromNotification())lastCheck=Date.now();
+  }
+  if(!snapshot.supported)return;
+  if(snapshot.state==='ready'){const applied=await autoApplyIfReady();if(applied)return;scheduleReadyWatch();}
+  setTimeout(()=>{if(!lastCheck)check();},3500);
+  setInterval(()=>{if(!document.hidden&&Date.now()-lastCheck>6*60*60*1000)check();},30*60*1000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(snapshot.state==='ready'){autoApplyIfReady();return;}notify();if(Date.now()-lastCheck>6*60*60*1000)check();}});
+ }
+ return {html,bind,start,check};
+})();
