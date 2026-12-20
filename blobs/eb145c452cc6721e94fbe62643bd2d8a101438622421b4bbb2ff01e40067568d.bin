@@ -1,0 +1,43 @@
+'use strict';
+const Store = NebulaCore.createUserStore(Platform.storage, {
+  list: () => Platform.historyList(),
+  save: Platform.historySave ? list => Platform.historySave(list) : undefined,
+  mutate: Platform.historyMutate ? change => Platform.historyMutate(change) : undefined,
+}, (()=>{
+  const defaults = {
+    settings: {
+      tmdbToken: '',              // configurar una clave propia en Ajustes
+      language: 'es-MX',
+      catalogUrls: [],            // catálogos externos en formato JSON (opcional)
+      builtinCatalog: true,
+      autoPlayNext: true,
+      audioPreference: 'latino',
+      animeAudioPreference: 'ja',
+      subtitlesEnabled: false,
+      animeSubtitlesEnabled: true,
+      autoSkipIntro: false,
+      autoSkipCredits: false,
+      autoDownloadNext: false,
+      defaultSpeed: 1,
+      subFontSize: 16,
+      subColor: '#ffffff',
+      subFont: 'sans',
+      subPosition: 8,
+      subBg: 'rgba(0,0,0,0.55)',
+      externalPlayer: '',         // ruta de VLC u otro reproductor
+      preferExternal: false,
+      downloadDir: '',
+      hlsPreferredBandwidth: 0,   // 0 = máxima
+      jellyfinUrl: '',            // URL de tu servidor Jellyfin (opcional)
+      jellyfinKey: '',            // API key de Jellyfin (Panel → API Keys)
+    },
+    favorites: {},      // key -> {type, tmdbId, title, poster, addedAt}
+    history: {},        // key -> visto completo
+    resume: {},         // key -> {position, duration, updatedAt, title, poster, type, season, episode}
+    skipTimes: {},      // key -> {start, end} salto de intro personalizado
+    watchedEpisodes: {},// key -> true
+    searchHistory: [],  // últimas búsquedas
+    seenItems: {},      // key -> {at} para icono visto
+  };
+return defaults;
+})());
