@@ -1,0 +1,3422 @@
+'use strict';
+// Generado desde packages/player/src/ por scripts/build-core.cjs (no editar a mano).
+"use strict";
+var Player = (() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+  // packages/player/src/index.js
+  var index_exports = {};
+  __export(index_exports, {
+    cancelPending: () => cancelPending,
+    close: () => close,
+    init: () => init,
+    isPlaying: () => isPlaying,
+    loadSubtitleFromUrl: () => loadSubtitleFromUrl,
+    open: () => open,
+    toast: () => toast
+  });
+
+  // packages/player/src/helpers.js
+  var escapeText = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var styleUrl = (url) => {
+    const value = String(url || "").trim();
+    return /^(?:https?:|blob:|data:image\/)/i.test(value) ? `url('${value.replace(/["'()\\\s<>]/g, (ch) => "%" + ch.charCodeAt(0).toString(16).padStart(2, "0").toUpperCase())}')` : "";
+  };
+  function focusDialog(label) {
+    var _a, _b;
+    const layer = document.getElementById("pDialog");
+    layer.setAttribute("role", "dialog");
+    layer.setAttribute("aria-modal", "true");
+    layer.setAttribute("aria-label", label);
+    (_b = (_a = layer.querySelector("button")) == null ? void 0 : _a.focus) == null ? void 0 : _b.call(_a);
+  }
+  var isTorrent = (s) => (s == null ? void 0 : s.isTorrent) || (s == null ? void 0 : s.providerId) === "torrentio" || /^magnet:/i.test((s == null ? void 0 : s.url) || "");
+  var compatibleSource = (source) => Boolean((source == null ? void 0 : source.url) && !source.yearMismatch);
+  function fmtTime(s) {
+    if (!Number.isFinite(s)) return "00:00";
+    s = Math.floor(s);
+    const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+    return (h ? `${h}:${String(m).padStart(2, "0")}` : `${m}`) + ":" + String(sec).padStart(2, "0");
+  }
+  var resumeStage = (position) => `Continuando desde ${fmtTime(position)}\u2026`;
+  function desktopPlayer() {
+    var _a;
+    const list = (_a = document.body) == null ? void 0 : _a.classList;
+    return Boolean(list) && !list.contains("platform-android") && !list.contains("platform-tv");
+  }
+  function toast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.remove("hidden");
+    clearTimeout(t._h);
+    t._h = setTimeout(() => t.classList.add("hidden"), 2600);
+  }
+  function menuHead(title, subtitle) {
+    const head = document.createElement("div");
+    head.className = "menu-head";
+    const strong = document.createElement("b");
+    strong.textContent = title;
+    head.appendChild(strong);
+    if (subtitle) {
+      const line = document.createElement("span");
+      line.textContent = subtitle;
+      head.appendChild(line);
+    }
+    return head;
+  }
+  function menuSection(text, note) {
+    const heading = document.createElement("div");
+    heading.className = "menu-heading";
+    heading.textContent = text;
+    if (note) {
+      const line = document.createElement("span");
+      line.className = "menu-heading-note";
+      line.textContent = note;
+      heading.appendChild(line);
+    }
+    return heading;
+  }
+  function menuRow(label, { title = "", detail = "", chips = [], selected = false, onClick } = {}) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    if (title || detail || chips.length) {
+      button.classList.add("pm-rich");
+      const text = document.createElement("span");
+      text.className = "pm-text";
+      text.setAttribute("aria-hidden", "true");
+      const name = document.createElement("span");
+      name.className = "pm-title";
+      name.textContent = title || label;
+      text.appendChild(name);
+      if (detail) {
+        const line = document.createElement("span");
+        line.className = "pm-detail";
+        line.textContent = detail;
+        text.appendChild(line);
+      }
+      button.appendChild(text);
+      if (chips.length) {
+        const box = document.createElement("span");
+        box.className = "pm-chips";
+        box.setAttribute("aria-hidden", "true");
+        for (const chip of chips) {
+          const tag = document.createElement("span");
+          tag.textContent = chip.text || chip;
+          if (chip.current) tag.className = "pm-current";
+          box.appendChild(tag);
+        }
+        button.appendChild(box);
+      }
+    }
+    button.classList.toggle("sel", selected);
+    button.setAttribute("role", "menuitemradio");
+    button.setAttribute("aria-checked", String(Boolean(selected)));
+    if (onClick) button.onclick = onClick;
+    return button;
+  }
+  function sourceRowParts(source) {
+    var _a;
+    const parts = ((_a = PlaybackTracks.sourceParts) == null ? void 0 : _a.call(PlaybackTracks, source.name)) || { resolution: "", tags: [], languages: [], rest: "" };
+    const languages = parts.languages.filter((language) => language !== "Subt\xEDtulos");
+    const byResolution = !languages.length && Boolean(parts.resolution);
+    const title = languages.join(" \xB7 ") || parts.resolution || parts.rest || source.name || "Fuente";
+    const detail = [parts.languages.includes("Subt\xEDtulos") ? "Subt\xEDtulos" : "", languages.length || byResolution ? parts.rest : "", source.size || ""].filter(Boolean).join(" \xB7 ");
+    return { title, detail, chips: [byResolution ? "" : parts.resolution, ...parts.tags].filter(Boolean), resolution: parts.resolution, language: languages[0] || "" };
+  }
+  function listMenuSources(sources) {
+    const seen = /* @__PURE__ */ new Set();
+    const valid = [];
+    for (const s of sources || []) {
+      if (!s || !s.url || seen.has(s.url)) continue;
+      seen.add(s.url);
+      valid.push({ ...s, name: String(s.name || "Original").trim() || "Original" });
+    }
+    valid.sort(
+      (a, b) => NebulaCore.sourceRank(b) - NebulaCore.sourceRank(a) || Number(Boolean(a.isTorrent || a.providerId === "torrentio" || /^magnet:/i.test(a.url))) - Number(Boolean(b.isTorrent || b.providerId === "torrentio" || /^magnet:/i.test(b.url)))
+    );
+    const counts = /* @__PURE__ */ new Map();
+    for (const s of valid) {
+      const key = s.name.toUpperCase();
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    const indices = /* @__PURE__ */ new Map();
+    return valid.map((s) => {
+      const key = s.name.toUpperCase();
+      if ((counts.get(key) || 0) <= 1) return s;
+      const idx = (indices.get(key) || 0) + 1;
+      indices.set(key, idx);
+      return { ...s, name: `${s.name} \xB7 Opci\xF3n ${idx}` };
+    });
+  }
+
+  // packages/player/src/subtitles.js
+  var SUBTITLE_SIZES = [[12, "Muy peque\xF1o"], [14, "Peque\xF1o"], [16, "Normal"], [22, "Grande"], [28, "Muy grande"], [34, "Extra grande"]];
+  var SUBTITLE_COLORS = [["#FFFFFF", "Blanco"], ["#FFE047", "Amarillo"], ["#4DE8FF", "Celeste"], ["#7DFF7A", "Verde"], ["#FFB3C6", "Rosa"]];
+  var SUBTITLE_FONTS = [
+    ["sans", "Moderna", 'system-ui, -apple-system, "Segoe UI", sans-serif', "500"],
+    ["sans-bold", "Negrita", 'system-ui, -apple-system, "Segoe UI", sans-serif', "700"],
+    ["serif", "Cl\xE1sica", 'Georgia, "Times New Roman", serif', "500"],
+    ["mono", "Monoespaciada", "ui-monospace, Consolas, monospace", "500"]
+  ];
+  var maxSubtitleBytes = 16 * 1024 * 1024;
+  function decodeSubtitleFile(bytes) {
+    if (bytes[0] === 255 && bytes[1] === 254) return new TextDecoder("utf-16le").decode(bytes);
+    if (bytes[0] === 254 && bytes[1] === 255) return new TextDecoder("utf-16be").decode(bytes);
+    try {
+      return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      return new TextDecoder("windows-1252").decode(bytes);
+    }
+  }
+  async function readSubtitleResponse(response, localFile = false) {
+    var _a, _b, _c, _d;
+    const length = Number((_a = response.headers) == null ? void 0 : _a.get("content-length"));
+    if (!response.ok || length > maxSubtitleBytes) {
+      await ((_c = (_b = response.body) == null ? void 0 : _b.cancel) == null ? void 0 : _c.call(_b).catch(() => {
+      }));
+      throw Error("Respuesta de subt\xEDtulos no v\xE1lida");
+    }
+    if (!((_d = response.body) == null ? void 0 : _d.getReader) || typeof TextDecoder !== "function") return response.text();
+    const reader = response.body.getReader();
+    const decoder = localFile ? null : new TextDecoder();
+    let file = localFile ? new Uint8Array(length > 0 ? length : 65536) : null;
+    let size = 0, text = "";
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) return file ? decodeSubtitleFile(file.subarray(0, size)) : text + decoder.decode();
+        size += value.byteLength;
+        if (size > maxSubtitleBytes) {
+          await reader.cancel().catch(() => {
+          });
+          throw Error("Subt\xEDtulo demasiado grande");
+        }
+        if (!file) {
+          text += decoder.decode(value, { stream: true });
+        } else {
+          if (size > file.length) {
+            const expanded = new Uint8Array(Math.min(maxSubtitleBytes, Math.max(size, file.length * 2)));
+            expanded.set(file);
+            file = expanded;
+          }
+          file.set(value, size - value.byteLength);
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  }
+  function providerContentId(url) {
+    const raw = String(url || "");
+    if (raw.startsWith("nebula-source://registered/")) return raw;
+    const match = /^nebula:\/\/source\/([^?#]+)/.exec(raw);
+    if (!match) return "";
+    try {
+      return decodeURIComponent(match[1]);
+    } catch {
+      return "";
+    }
+  }
+  function srtToVtt(srt) {
+    const body = String(srt || "").replace(/\r\n?/g, "\n").replace(/^\uFEFF/, "").replace(/(\b\d):(\d{2}:\d{2}),(\d{3})/g, "0$1:$2.$3").replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2").replace(/<\/?font\b[^>]*>/gi, "").replace(/[ \t]+$/gm, "");
+    return `WEBVTT
+
+${body}`;
+  }
+  function sanitizeSubBg(raw) {
+    const value = String(raw || "").trim();
+    return /^(?:transparent|#[0-9a-f]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\))$/i.test(value) ? value : "rgba(0,0,0,.55)";
+  }
+  function createSubtitlesController(ctx2) {
+    let pendingSubtitle = null;
+    const subtitleUrls = /* @__PURE__ */ new Set();
+    const cueTimes = /* @__PURE__ */ new WeakMap();
+    let subStyleKeyHandler = null;
+    const lookupOnlineSubtitles = NebulaCore.createOnlineSubtitleLookup ? NebulaCore.createOnlineSubtitleLookup(async (url, headers) => {
+      if (typeof Platform.netFetch === "function") {
+        const result = await Platform.netFetch(url, { headers: headers || {} });
+        if (!result.ok) throw Error("HTTP " + (result.status || 0));
+        return result.text;
+      }
+      return readSubtitleResponse(await fetch(url, { headers: headers || {} }));
+    }, () => String(Store.settings.tmdbToken || "").trim() || String(globalThis.NEBULA_TMDB_DEFAULT || "").trim()) : null;
+    function currentSubtitleStyle() {
+      const rawSize = Number(Store.settings.subFontSize) || 16;
+      const size = Math.max(12, Math.min(34, rawSize));
+      const rawColor = String(Store.settings.subColor || "#FFFFFF").trim();
+      const color = (SUBTITLE_COLORS.find(([hex]) => hex.toLowerCase() === rawColor.toLowerCase()) || SUBTITLE_COLORS[0])[0];
+      const rawFont = String(Store.settings.subFont || "sans").trim().toLowerCase();
+      const fontEntry = SUBTITLE_FONTS.find(([id]) => id === rawFont) || SUBTITLE_FONTS[0];
+      const rawPos = Number(Store.settings.subPosition);
+      const position = Number.isFinite(rawPos) ? Math.max(4, Math.min(40, Math.round(rawPos))) : 8;
+      return { size, color, font: fontEntry[0], fontLabel: fontEntry[1], fontFamily: fontEntry[2], fontWeight: fontEntry[3], position };
+    }
+    function subtitlesWanted() {
+      var _a;
+      return ((_a = ctx2.current) == null ? void 0 : _a.isAnime) ? Store.settings.animeSubtitlesEnabled !== false : Store.settings.subtitlesEnabled === true;
+    }
+    function rememberSubtitles(enabled) {
+      var _a;
+      if (!ctx2.current) return;
+      ctx2.current.subtitleChoice = true;
+      if (ctx2.profilePlayback()) (_a = Store.setSetting) == null ? void 0 : _a.call(Store, ctx2.current.isAnime ? "animeSubtitlesEnabled" : "subtitlesEnabled", enabled);
+    }
+    function spanishCaption(track) {
+      return (!track.kind || ["subtitles", "captions"].includes(track.kind)) && (PlaybackTracks.key(track.language) === "es" || /español|spanish/i.test(track.label));
+    }
+    function restoreSubtitles() {
+      var _a;
+      if (!ctx2.profilePlayback() || ctx2.current.subtitleChoice || ctx2.cast.state.connected) return;
+      const tracks = Array.from(ctx2.video.textTracks || []).filter((t) => !t.kind || ["subtitles", "captions"].includes(t.kind));
+      const selected = subtitlesWanted() && (ctx2.current.activeExternalTrack || tracks.find(spanishCaption));
+      for (const track of tracks) {
+        if (track !== ((_a = pendingSubtitle == null ? void 0 : pendingSubtitle.element) == null ? void 0 : _a.track)) track.mode = track === selected ? "showing" : "disabled";
+      }
+    }
+    function removeSubtitle(track) {
+      if (subtitleUrls.delete(track.src)) URL.revokeObjectURL(track.src);
+      track.remove();
+    }
+    function cancelSubtitleLoad() {
+      var _a;
+      const pending = pendingSubtitle;
+      pendingSubtitle = null;
+      if (ctx2.current) ctx2.current.subtitlePicker = null;
+      (_a = pending == null ? void 0 : pending.controller) == null ? void 0 : _a.abort();
+      if (pending == null ? void 0 : pending.element) removeSubtitle(pending.element);
+    }
+    function destroyTracks() {
+      cancelSubtitleLoad();
+      Array.from(ctx2.video.querySelectorAll("track")).forEach(removeSubtitle);
+      for (const url of subtitleUrls) URL.revokeObjectURL(url);
+      subtitleUrls.clear();
+    }
+    async function loadSubtitleFile() {
+      const owner = ctx2.current;
+      if (ctx2.closed || !owner) return;
+      const picker = owner.subtitlePicker = {};
+      const file = await Platform.pickFile({ filters: [{ name: "Subt\xEDtulos", extensions: ["srt", "vtt"] }] }).catch(() => null);
+      if (!file || ctx2.closed || ctx2.current !== owner || owner.libraryRevision !== Store.libraryRevision || owner.subtitlePicker !== picker) return;
+      await attachSubtitleFromFileUrl(file);
+    }
+    async function attachSubtitleFromFileUrl(file, label = "Subt\xEDtulo") {
+      const normalized = String(file).replace(/\\/g, "/");
+      const prefix = normalized.startsWith("/") ? "file://" : "file:///";
+      const url = prefix + encodeURI(normalized).replace(/#/g, "%23").replace(/\?/g, "%3F");
+      return loadSubtitleText(async (signal) => readSubtitleResponse(await fetch(url, { signal }), true), label);
+    }
+    async function loadSubtitleFromUrl2(url, label = "Subt\xEDtulo", options) {
+      return loadSubtitleText(async (signal) => readSubtitleResponse(await fetch(url, { signal })), label, options);
+    }
+    async function listProviderSubtitles(id) {
+      if (typeof Platform.nebulaCall !== "function") return [];
+      try {
+        const result = await Platform.nebulaCall("playback.subtitles", { kind: "vod", id });
+        return (Array.isArray(result == null ? void 0 : result.tracks) ? result.tracks : []).filter((track) => track && typeof track.id === "string" && track.id);
+      } catch {
+        return [];
+      }
+    }
+    function loadProviderSubtitle(id, track, quiet = false) {
+      return loadSubtitleText(async () => {
+        const result = await Platform.nebulaCall("playback.subtitle", { kind: "vod", id, track_id: track.id });
+        if (typeof (result == null ? void 0 : result.vtt) !== "string" || !/WEBVTT/.test(result.vtt.slice(0, 16))) throw Error("La fuente no entreg\xF3 un subt\xEDtulo v\xE1lido");
+        return result.vtt;
+      }, track.label || "Subt\xEDtulo", { quiet });
+    }
+    function hasProviderSpanish(request) {
+      var _a;
+      return ((_a = request.providerSubtitles) == null ? void 0 : _a.id) === providerContentId(request.activeUrl) && request.providerSubtitles.tracks.some((track) => /^(es|spa)/i.test(String(track.language || "")));
+    }
+    async function prepareProviderSubtitles() {
+      var _a, _b;
+      const request = ctx2.current, id = providerContentId(request == null ? void 0 : request.activeUrl);
+      if (!id || ctx2.cast.state.connected) return;
+      if (((_a = request.providerSubtitles) == null ? void 0 : _a.id) === id) return request.providerSubtitles.pending;
+      const listing = request.providerSubtitles = { id, tracks: [], pending: listProviderSubtitles(id) };
+      const tracks = await listing.pending;
+      if (ctx2.closed || ctx2.current !== request || providerContentId(request.activeUrl) !== id || request.providerSubtitles !== listing) return;
+      request.providerSubtitles = { id, tracks };
+      if (!((_b = document.getElementById("pTracksMenu")) == null ? void 0 : _b.classList.contains("hidden"))) buildTracksMenu();
+      const embedded = Array.from(ctx2.video.textTracks || []).some(spanishCaption);
+      const spanish = tracks.find((track) => /^(es|spa)/i.test(String(track.language || "")));
+      if (ctx2.profilePlayback() && subtitlesWanted() && !request.subtitleChoice && !embedded && spanish) loadProviderSubtitle(id, spanish, true);
+    }
+    function onlineSubtitleQuery(request) {
+      if (!request || request.kind === "local" || request.type === "local" || request.kind === "trailer" || ["archive", "jellyfin"].includes(request.mediaKind)) return null;
+      const tmdbId = Number(request.tmdbId) || (/^\d+$/.test(String(request.id || "")) ? Number(request.id) : 0);
+      const imdbId = String(request.imdbId || "").trim();
+      const season = Number(request.season) || 0, episode = Number(request.episode) || 0;
+      const isTv = request.type === "tv" || season > 0 && episode > 0;
+      if (!imdbId && !tmdbId || isTv && !(season > 0 && episode > 0)) return null;
+      return { type: isTv ? "tv" : "movie", imdbId, tmdbId, season, episode };
+    }
+    function onlineSubtitleQueryKey(request) {
+      const q = onlineSubtitleQuery(request);
+      return q && lookupOnlineSubtitles ? lookupOnlineSubtitles.queryKey(q) : "";
+    }
+    function loadOnlineSubtitle(track, quiet = false) {
+      if (!lookupOnlineSubtitles || !track) return Promise.resolve();
+      return loadSubtitleText(() => lookupOnlineSubtitles.download(track), track.label || "Subt\xEDtulo", { quiet, onlineId: track.id });
+    }
+    async function prepareOnlineSubtitles({ force = false, notifyEmpty = false } = {}) {
+      var _a, _b;
+      const request = ctx2.current, query = onlineSubtitleQuery(request);
+      if (!lookupOnlineSubtitles || !query || ctx2.cast.state.connected) return;
+      const key = lookupOnlineSubtitles.queryKey(query);
+      if (!force && ((_a = request.onlineSubtitles) == null ? void 0 : _a.key) === key) return;
+      request.onlineSubtitlesLoading = true;
+      const listing = request.onlineSubtitles = { key, tracks: [] };
+      try {
+        const tracks = await lookupOnlineSubtitles.search(query, { force });
+        if (ctx2.closed || ctx2.current !== request || request.onlineSubtitles !== listing || onlineSubtitleQueryKey(request) !== key) return;
+        request.onlineSubtitles = { key, tracks };
+        request.onlineSubtitlesLoading = false;
+        if (!((_b = document.getElementById("pTracksMenu")) == null ? void 0 : _b.classList.contains("hidden"))) buildTracksMenu();
+        const embedded = Array.from(ctx2.video.textTracks || []).some(spanishCaption);
+        const spanish = tracks.find((t) => t.isSpanish);
+        if (!force && ctx2.profilePlayback() && subtitlesWanted() && !request.subtitleChoice && !embedded && !hasProviderSpanish(request) && spanish) loadOnlineSubtitle(spanish, true);
+        else if (notifyEmpty && !tracks.length) toast("No encontramos subt\xEDtulos online para este t\xEDtulo.");
+      } catch {
+        if (ctx2.current !== request || request.onlineSubtitles !== listing) return;
+        request.onlineSubtitlesLoading = false;
+        if (notifyEmpty) toast("No se pudieron consultar subt\xEDtulos online.");
+      }
+    }
+    async function prepareAutomaticSubtitles() {
+      var _a;
+      const owner = ctx2.current;
+      if (!ctx2.profilePlayback() || !subtitlesWanted() || owner.subtitleChoice || ctx2.cast.state.connected || pendingSubtitle || Array.from(ctx2.video.textTracks || []).some((track) => track.mode === "showing")) return;
+      const included = (_a = owner.includedSubtitles) == null ? void 0 : _a[0];
+      if (included) {
+        if (!owner.includedRequested) {
+          owner.includedRequested = true;
+          loadSubtitleFromUrl2(included.url, included.name || "Archive.org", { quiet: true });
+        }
+        return;
+      }
+      const source = owner.activeUrl;
+      await prepareProviderSubtitles();
+      if (ctx2.closed || ctx2.current !== owner || owner.activeUrl !== source || !ctx2.profilePlayback() || owner.subtitleChoice || pendingSubtitle || !subtitlesWanted() || hasProviderSpanish(owner) || Array.from(ctx2.video.textTracks || []).some(spanishCaption)) return;
+      return prepareOnlineSubtitles();
+    }
+    async function loadSubtitleText(read, label, { quiet = false, onlineId = null } = {}) {
+      var _a;
+      if (ctx2.closed || !ctx2.current || ctx2.cast.state.connected || quiet && ctx2.current.subtitleChoice) return;
+      const owner = ctx2.current;
+      cancelSubtitleLoad();
+      if (!quiet) owner.subtitleChoice = true;
+      const task = pendingSubtitle = {
+        controller: typeof AbortController === "function" ? new AbortController() : null
+      };
+      const active = () => pendingSubtitle === task && ctx2.current === owner && !ctx2.closed;
+      const failed = () => {
+        if (!active()) return;
+        cancelSubtitleLoad();
+        if (!quiet) toast("No se pudo cargar el subt\xEDtulo. Revisa el archivo o intenta con otra pista.");
+        buildTracksMenu();
+      };
+      try {
+        const text = String(await read((_a = task.controller) == null ? void 0 : _a.signal)).replace(/^\uFEFF/, "");
+        if (!active()) return;
+        if (!text.includes("-->") || text.length > maxSubtitleBytes) return failed();
+        const vtt = /^WEBVTT/.test(text) ? text : srtToVtt(text);
+        const track = task.element = document.createElement("track");
+        track.kind = "subtitles";
+        track.label = label;
+        const blob = new Blob([vtt], { type: "text/vtt" });
+        if (blob.size > maxSubtitleBytes) return failed();
+        track.src = URL.createObjectURL(blob);
+        subtitleUrls.add(track.src);
+        track.addEventListener("error", failed, { once: true });
+        track.addEventListener("load", () => {
+          var _a2, _b;
+          if (!active()) return;
+          if (!((_b = (_a2 = track.track) == null ? void 0 : _a2.cues) == null ? void 0 : _b.length)) return failed();
+          if (ctx2.cast.state.connected || owner.libraryRevision !== Store.libraryRevision || quiet && (owner.subtitleChoice || !subtitlesWanted())) return cancelSubtitleLoad();
+          pendingSubtitle = null;
+          for (const old of Array.from(ctx2.video.querySelectorAll("track"))) {
+            if (old !== track) removeSubtitle(old);
+          }
+          for (const entry of Array.from(ctx2.video.textTracks || [])) {
+            if (entry !== track.track && ["subtitles", "captions"].includes(entry.kind)) entry.mode = "disabled";
+          }
+          owner.activeOnlineSubId = onlineId;
+          owner.activeExternalTrack = track.track;
+          track.track.mode = "showing";
+          if (!quiet) rememberSubtitles(true);
+          applySubStyle();
+          buildTracksMenu();
+          if (!quiet) toast("Subt\xEDtulo aplicado: " + label);
+        }, { once: true });
+        ctx2.video.appendChild(track);
+        if (track.track) track.track.mode = "hidden";
+      } catch {
+        failed();
+      }
+    }
+    function ensureSubStyleEl() {
+      let el = document.getElementById("subStyle");
+      if (!el) {
+        el = document.createElement("style");
+        el.id = "subStyle";
+        document.head.appendChild(el);
+      }
+      return el;
+    }
+    function applySubStyle() {
+      var _a, _b, _c;
+      const offset = ((_b = (_a = ctx2.current) == null ? void 0 : _a.compatibility) == null ? void 0 : _b.start) || 0;
+      const st = currentSubtitleStyle();
+      const cueLine = Math.max(55, Math.min(96, 100 - st.position));
+      for (const track of Array.from(ctx2.video.textTracks || [])) {
+        if (track.kind && !["subtitles", "captions"].includes(track.kind)) continue;
+        const cues = track.cues;
+        if (!(cues == null ? void 0 : cues.length)) continue;
+        const external = track === ((_c = ctx2.current) == null ? void 0 : _c.activeExternalTrack);
+        const previous = external && ctx2.current.subtitleLayout;
+        if (previous && previous.track === track && previous.offset === offset && previous.line === cueLine && previous.length === cues.length && previous.first === cues[0] && previous.last === cues[cues.length - 1]) continue;
+        for (const cue of Array.from(cues)) {
+          if (!cueTimes.has(cue)) cueTimes.set(cue, { start: cue.startTime, end: cue.endTime });
+          const original = cueTimes.get(cue);
+          const start = original.end <= offset ? 1e9 : Math.max(0, original.start - offset);
+          const end = original.end <= offset ? 1e9 + 0.01 : Math.max(1e-3, original.end - offset);
+          if (cue.startTime !== start) cue.startTime = start;
+          if (cue.endTime !== end) cue.endTime = end;
+          try {
+            if (cue.snapToLines !== false) cue.snapToLines = false;
+            if (cue.line !== cueLine) cue.line = cueLine;
+          } catch {
+          }
+        }
+        if (external) {
+          ctx2.current.subtitleLayout = {
+            track,
+            offset,
+            line: cueLine,
+            length: cues.length,
+            first: cues[0],
+            last: cues[cues.length - 1]
+          };
+        }
+      }
+      const bg = sanitizeSubBg(Store.settings.subBg);
+      const style = ensureSubStyleEl();
+      style.textContent = `
+      video::cue { font-size: ${st.size}px; color: ${st.color}; background: ${bg}; font-family: ${st.fontFamily}; font-weight: ${st.fontWeight}; text-shadow: 0 2px 4px rgba(0,0,0,.95); }
+    `;
+    }
+    function activeSubtitlePreviewText() {
+      var _a;
+      for (const track of Array.from(((_a = ctx2.video) == null ? void 0 : _a.textTracks) || [])) {
+        if (track.mode !== "showing") continue;
+        const active = Array.from(track.activeCues || []).map((c) => String(c.text || "").trim()).filter(Boolean).join("\n");
+        if (active) return active;
+      }
+      return "As\xED se ver\xE1n tus subt\xEDtulos\nsobre la pel\xEDcula.";
+    }
+    function closeSubtitleStyleEditor() {
+      if (subStyleKeyHandler) {
+        document.removeEventListener("keydown", subStyleKeyHandler, true);
+        subStyleKeyHandler = null;
+      }
+      const existing = document.getElementById("pSubStyleEditor");
+      if (existing) existing.remove();
+    }
+    function openSubtitleStyleEditor() {
+      closeSubtitleStyleEditor();
+      const layer = document.getElementById("playerLayer");
+      if (!layer || !ctx2.video || ctx2.closed || ctx2.cast.state.connected || ctx2.current.resumeChoice) return;
+      const owner = ctx2.current, wasPlaying = !ctx2.engine.isPaused();
+      ctx2.engine.setPaused(true);
+      ctx2.controls.clearHideTimer();
+      ctx2.ui.classList.add("hide-ui");
+      layer.classList.remove("ui-idle");
+      const overlay = document.createElement("div");
+      overlay.id = "pSubStyleEditor";
+      overlay.setAttribute("role", "dialog");
+      overlay.setAttribute("aria-modal", "true");
+      overlay.setAttribute("aria-label", "Personalizar subt\xEDtulos");
+      const panel = document.createElement("div");
+      panel.className = "sub-panel";
+      const head = document.createElement("div");
+      head.className = "sub-header";
+      const titleBox = document.createElement("div");
+      const titleEl = document.createElement("div");
+      titleEl.textContent = "Personalizar subt\xEDtulos";
+      titleEl.className = "sub-title";
+      const summaryEl = document.createElement("div");
+      summaryEl.className = "sub-summary";
+      titleBox.append(titleEl, summaryEl);
+      const headActions = document.createElement("div");
+      headActions.className = "sub-actions";
+      const mkBtn = (text, primary = false) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = text;
+        if (primary) b.className = "sub-done";
+        return b;
+      };
+      const resetBtn = mkBtn("Restablecer");
+      const doneBtn = mkBtn("Listo", true);
+      headActions.append(resetBtn, doneBtn);
+      head.append(titleBox, headActions);
+      const bar = document.createElement("div");
+      bar.className = "sub-options";
+      const mkGroup = (label) => {
+        const g = document.createElement("div");
+        g.className = "sub-option";
+        const caption = document.createElement("span");
+        caption.textContent = label;
+        g.appendChild(caption);
+        g.setAttribute("role", "group");
+        g.setAttribute("aria-label", label);
+        return g;
+      };
+      const sizeMinus = mkBtn("\u2212"), sizePlus = mkBtn("+");
+      sizeMinus.setAttribute("aria-label", "Reducir el tama\xF1o");
+      sizePlus.setAttribute("aria-label", "Aumentar el tama\xF1o");
+      const sizeVal = document.createElement("span");
+      sizeVal.className = "sub-size";
+      const sizeGroup = mkGroup("Tama\xF1o");
+      sizeGroup.append(sizeMinus, sizeVal, sizePlus);
+      const colorGroup = mkGroup("Color");
+      colorGroup.classList.add("sub-colors");
+      const colorBtns = SUBTITLE_COLORS.map(([hex, label]) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.title = label;
+        b.setAttribute("aria-label", label);
+        b.style.backgroundColor = hex;
+        b.onclick = () => {
+          var _a;
+          (_a = Store.setSetting) == null ? void 0 : _a.call(Store, "subColor", hex);
+          refresh();
+        };
+        colorGroup.appendChild(b);
+        return [hex, b];
+      });
+      const fontBtn = mkBtn("Moderna");
+      const fontGroup = mkGroup("Letra");
+      fontGroup.appendChild(fontBtn);
+      const posDown = mkBtn("\u2193"), posUp = mkBtn("\u2191");
+      posDown.setAttribute("aria-label", "Bajar subt\xEDtulos");
+      posUp.setAttribute("aria-label", "Subir subt\xEDtulos");
+      const posVal = document.createElement("span");
+      posVal.className = "sub-height";
+      const posGroup = mkGroup("Posici\xF3n");
+      posGroup.append(posDown, posVal, posUp);
+      bar.append(sizeGroup, colorGroup, fontGroup, posGroup);
+      panel.append(head, bar);
+      const preview = document.createElement("div");
+      preview.textContent = activeSubtitlePreviewText();
+      preview.className = "sub-example";
+      const sample = document.createElement("div");
+      sample.className = "sub-sample";
+      sample.appendChild(preview);
+      overlay.append(panel, sample);
+      layer.appendChild(overlay);
+      function refresh() {
+        const st = currentSubtitleStyle();
+        const sizeEntry = SUBTITLE_SIZES.reduce((best, e) => Math.abs(e[0] - st.size) < Math.abs(best[0] - st.size) ? e : best, SUBTITLE_SIZES[2]);
+        const colorEntry = SUBTITLE_COLORS.find(([hex]) => hex.toLowerCase() === st.color.toLowerCase()) || SUBTITLE_COLORS[0];
+        summaryEl.textContent = `${sizeEntry[1]} \xB7 ${colorEntry[1]} \xB7 ${st.fontLabel} \xB7 Altura ${st.position}%`;
+        sizeVal.textContent = sizeEntry[1];
+        fontBtn.textContent = st.fontLabel;
+        posVal.textContent = `${st.position}%`;
+        colorBtns.forEach(([hex, b]) => {
+          const active = hex.toLowerCase() === st.color.toLowerCase();
+          b.setAttribute("aria-pressed", String(active));
+        });
+        preview.style.fontSize = `${st.size}px`;
+        preview.style.color = st.color;
+        preview.style.fontFamily = st.fontFamily;
+        preview.style.fontWeight = st.fontWeight;
+        sample.style.setProperty("--sub-offset", `${st.position}vh`);
+        applySubStyle();
+      }
+      sizeMinus.onclick = () => {
+        var _a;
+        const st = currentSubtitleStyle();
+        const idx = SUBTITLE_SIZES.reduce((best, e, i) => Math.abs(e[0] - st.size) < Math.abs(SUBTITLE_SIZES[best][0] - st.size) ? i : best, 2);
+        (_a = Store.setSetting) == null ? void 0 : _a.call(Store, "subFontSize", SUBTITLE_SIZES[Math.max(0, idx - 1)][0]);
+        refresh();
+      };
+      sizePlus.onclick = () => {
+        var _a;
+        const st = currentSubtitleStyle();
+        const idx = SUBTITLE_SIZES.reduce((best, e, i) => Math.abs(e[0] - st.size) < Math.abs(SUBTITLE_SIZES[best][0] - st.size) ? i : best, 2);
+        (_a = Store.setSetting) == null ? void 0 : _a.call(Store, "subFontSize", SUBTITLE_SIZES[Math.min(SUBTITLE_SIZES.length - 1, idx + 1)][0]);
+        refresh();
+      };
+      fontBtn.onclick = () => {
+        var _a;
+        const st = currentSubtitleStyle();
+        const idx = SUBTITLE_FONTS.findIndex(([id]) => id === st.font);
+        const next = SUBTITLE_FONTS[(idx + 1) % SUBTITLE_FONTS.length];
+        (_a = Store.setSetting) == null ? void 0 : _a.call(Store, "subFont", next[0]);
+        refresh();
+      };
+      posDown.onclick = () => {
+        var _a;
+        (_a = Store.setSetting) == null ? void 0 : _a.call(Store, "subPosition", Math.max(4, currentSubtitleStyle().position - 4));
+        refresh();
+      };
+      posUp.onclick = () => {
+        var _a;
+        (_a = Store.setSetting) == null ? void 0 : _a.call(Store, "subPosition", Math.min(40, currentSubtitleStyle().position + 4));
+        refresh();
+      };
+      resetBtn.onclick = () => {
+        var _a, _b, _c, _d;
+        (_a = Store.setSetting) == null ? void 0 : _a.call(Store, "subFontSize", 16);
+        (_b = Store.setSetting) == null ? void 0 : _b.call(Store, "subColor", "#FFFFFF");
+        (_c = Store.setSetting) == null ? void 0 : _c.call(Store, "subFont", "sans");
+        (_d = Store.setSetting) == null ? void 0 : _d.call(Store, "subPosition", 8);
+        refresh();
+      };
+      const finish = () => {
+        if (ctx2.closed || owner !== ctx2.current || !overlay.isConnected) return;
+        closeSubtitleStyleEditor();
+        applySubStyle();
+        if (wasPlaying && !ctx2.cast.state.connected && ctx2.playback.state !== "error") ctx2.engine.setPaused(false);
+        ctx2.controls.showUi();
+        document.getElementById("pTracks").focus();
+      };
+      const onKey = (e) => {
+        e.stopPropagation();
+        if (e.key === "Escape") {
+          e.preventDefault();
+          finish();
+        }
+        if (e.key === "Tab") {
+          const buttons = panel.querySelectorAll("button");
+          const first = buttons[0], last = buttons[buttons.length - 1];
+          if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      };
+      subStyleKeyHandler = onKey;
+      document.addEventListener("keydown", onKey, true);
+      doneBtn.onclick = finish;
+      refresh();
+      doneBtn.focus();
+    }
+    function buildTracksMenu() {
+      var _a, _b, _c, _d, _e;
+      const menu = document.getElementById("pTracksMenu");
+      menu.innerHTML = "";
+      const textTracks = Array.from(ctx2.video.textTracks || []).filter((track) => {
+        var _a2;
+        return track !== ((_a2 = pendingSubtitle == null ? void 0 : pendingSubtitle.element) == null ? void 0 : _a2.track) && (!track.kind || ["subtitles", "captions"].includes(track.kind));
+      });
+      const provider = (_a = ctx2.current) == null ? void 0 : _a.providerSubtitles;
+      const providerTracks = provider && provider.id === providerContentId(ctx2.current.activeUrl) ? provider.tracks : [];
+      menu.appendChild(menuHead("Subt\xEDtulos", "Pistas de la fuente actual"));
+      const add = (label, list, activate, currentIdx, detail) => {
+        if (!list.length) return;
+        menu.appendChild(menuSection(label));
+        list.forEach((t, i) => {
+          menu.appendChild(menuRow(t.label || `${label} ${i + 1}`, {
+            detail,
+            chips: /\b(?:sdh|cc|sordos)\b/i.test(t.label || "") ? ["CC"] : [],
+            selected: i === currentIdx(),
+            onClick: () => {
+              activate(i);
+              menu.classList.add("hidden");
+            }
+          }));
+        });
+      };
+      if (textTracks.length || pendingSubtitle) {
+        menu.appendChild(menuSection("Pistas \xB7 " + textTracks.length));
+        menu.appendChild(menuRow("Desactivados", {
+          title: "Desactivados",
+          selected: !pendingSubtitle && !textTracks.some((track) => track.mode === "showing"),
+          onClick: () => {
+            cancelSubtitleLoad();
+            rememberSubtitles(false);
+            textTracks.forEach((track) => {
+              track.mode = "disabled";
+            });
+            menu.classList.add("hidden");
+          }
+        }));
+        textTracks.forEach((t) => {
+          const label = t.label || t.language || "Pista";
+          menu.appendChild(menuRow(label, {
+            detail: "Pista de texto",
+            chips: /\b(?:sdh|cc|sordos)\b/i.test(label) ? ["CC"] : [],
+            selected: t.mode === "showing",
+            onClick: () => {
+              cancelSubtitleLoad();
+              rememberSubtitles(true);
+              textTracks.forEach((track) => {
+                track.mode = track === t ? "showing" : "disabled";
+              });
+              applySubStyle();
+              menu.classList.add("hidden");
+            }
+          }));
+        });
+      }
+      const included = ((_b = ctx2.current) == null ? void 0 : _b.includedSubtitles) || [];
+      add(
+        "De Archive.org",
+        included.map((track) => ({ label: track.name || "Subt\xEDtulo" })),
+        (i) => loadSubtitleFromUrl2(included[i].url, included[i].name || "Archive.org"),
+        () => -1,
+        "Archive.org"
+      );
+      const online = (_c = ctx2.current) == null ? void 0 : _c.onlineSubtitles;
+      const onlineTracks = online && online.key === onlineSubtitleQueryKey(ctx2.current) ? online.tracks : [];
+      add(
+        "De la fuente \xB7 " + providerTracks.length,
+        providerTracks.map((track) => ({ label: track.label || PlaybackTracks.language(track.language) || "Subt\xEDtulo" })),
+        (i) => {
+          ctx2.current.subtitleChoice = true;
+          loadProviderSubtitle(provider.id, provider.tracks[i]);
+        },
+        () => -1,
+        "Incluido en la fuente"
+      );
+      if (onlineTracks.length) {
+        menu.appendChild(menuSection("Subt\xEDtulos online \xB7 " + onlineTracks.length, "OpenSubtitles"));
+        onlineTracks.forEach((track) => {
+          var _a2, _b2, _c2;
+          const active = ((_a2 = ctx2.current) == null ? void 0 : _a2.activeOnlineSubId) === track.id && ((_c2 = (_b2 = ctx2.current) == null ? void 0 : _b2.activeExternalTrack) == null ? void 0 : _c2.mode) === "showing";
+          menu.appendChild(menuRow(track.label, {
+            detail: track.detail ? `OpenSubtitles \xB7 ${track.detail}` : "OpenSubtitles",
+            selected: active,
+            onClick: () => {
+              ctx2.current.subtitleChoice = true;
+              loadOnlineSubtitle(track, false);
+              menu.classList.add("hidden");
+            }
+          }));
+        });
+      }
+      if (lookupOnlineSubtitles && onlineSubtitleQuery(ctx2.current)) {
+        const buscarOnline = document.createElement("button");
+        buscarOnline.type = "button";
+        buscarOnline.className = "menu-load";
+        buscarOnline.textContent = ((_d = ctx2.current) == null ? void 0 : _d.onlineSubtitlesLoading) ? "Buscando subt\xEDtulos online\u2026" : onlineTracks.length ? "Volver a buscar subt\xEDtulos online" : "Buscar subt\xEDtulos online";
+        buscarOnline.disabled = Boolean((_e = ctx2.current) == null ? void 0 : _e.onlineSubtitlesLoading);
+        buscarOnline.onclick = () => {
+          prepareOnlineSubtitles({ force: true, notifyEmpty: true });
+          buildTracksMenu();
+        };
+        menu.appendChild(buscarOnline);
+      }
+      if (!textTracks.length && !providerTracks.length && !onlineTracks.length && !included.length && !pendingSubtitle) {
+        const note = document.createElement("p");
+        note.className = "menu-note";
+        note.textContent = Platform.isTizen ? "Esta fuente no ofrece subt\xEDtulos disponibles." : "Este archivo no incluye subt\xEDtulos. Puedes buscarlos online o cargar uno desde tu equipo.";
+        menu.appendChild(note);
+      }
+      const cargar = document.createElement("button");
+      cargar.type = "button";
+      cargar.className = "menu-load";
+      cargar.textContent = "Cargar archivo de subt\xEDtulos\u2026";
+      cargar.onclick = () => {
+        if (ctx2.current) ctx2.current.subtitleChoice = true;
+        document.getElementById("pSubtitleFile").click();
+        menu.classList.add("hidden");
+      };
+      menu.appendChild(cargar);
+      const hint = document.createElement("p");
+      hint.className = "menu-load-hint";
+      hint.textContent = "SRT o VTT desde tu equipo";
+      menu.appendChild(hint);
+      const size = Number(Store.settings.subFontSize) || 16;
+      const index = SUBTITLE_SIZES.reduce((best, entry, i) => Math.abs(entry[0] - size) < Math.abs(SUBTITLE_SIZES[best][0] - size) ? i : best, 0);
+      const sizeRow = document.createElement("button");
+      sizeRow.type = "button";
+      sizeRow.className = "menu-size";
+      sizeRow.textContent = "Tama\xF1o del texto";
+      const value = document.createElement("span");
+      value.className = "menu-size-value";
+      value.textContent = SUBTITLE_SIZES[index][1];
+      sizeRow.appendChild(value);
+      sizeRow.setAttribute("aria-label", `Tama\xF1o del texto: ${SUBTITLE_SIZES[index][1]}. Cambiar`);
+      sizeRow.onclick = () => {
+        var _a2, _b2, _c2, _d2;
+        const next = SUBTITLE_SIZES[(index + 1) % SUBTITLE_SIZES.length];
+        (_a2 = Store.setSetting) == null ? void 0 : _a2.call(Store, "subFontSize", next[0]);
+        applySubStyle();
+        buildTracksMenu();
+        (_d2 = (_c2 = (_b2 = menu.querySelector) == null ? void 0 : _b2.call(menu, ".menu-size")) == null ? void 0 : _c2.focus) == null ? void 0 : _d2.call(_c2);
+      };
+      menu.appendChild(sizeRow);
+      const customize = document.createElement("button");
+      customize.type = "button";
+      customize.className = Platform.isTizen ? "menu-customize" : "menu-load";
+      customize.textContent = Platform.isTizen ? "Personalizar subt\xEDtulos" : "Personalizar subt\xEDtulos (en pausa)\u2026";
+      customize.onclick = () => {
+        menu.classList.add("hidden");
+        openSubtitleStyleEditor();
+      };
+      menu.appendChild(customize);
+    }
+    return {
+      get styleEditorOpen() {
+        return Boolean(subStyleKeyHandler);
+      },
+      loadSubtitleFile,
+      loadSubtitleFromUrl: loadSubtitleFromUrl2,
+      prepareAutomaticSubtitles,
+      prepareProviderSubtitles,
+      destroyTracks,
+      applySubStyle,
+      restoreSubtitles,
+      buildTracksMenu,
+      closeSubtitleStyleEditor
+    };
+  }
+
+  // packages/player/src/cast.js
+  function createCastController(ctx2) {
+    let state = { connected: false };
+    async function command(action, value) {
+      const owner = ctx2.current;
+      let result;
+      try {
+        result = await Platform.castCommand(action, value);
+      } catch {
+        result = { ok: false };
+      }
+      if (!(result == null ? void 0 : result.ok) && !ctx2.closed && owner === ctx2.current && state.connected && !owner.leaving) {
+        toast((result == null ? void 0 : result.error) || "No se pudo controlar la TV.");
+      }
+      return result;
+    }
+    function clearEnd() {
+      var _a;
+      if (!((_a = ctx2.current) == null ? void 0 : _a.castEnd)) return;
+      ctx2.current.castEnd = null;
+      ctx2.dialogs.hideNextCard();
+    }
+    function finish(previous) {
+      var _a;
+      ctx2.playback.wantPaused(true);
+      const end = previous.duration || ctx2.engine.duration();
+      ctx2.current.castEnd = { duration: Number.isFinite(end) && end > 0 ? end : 0 };
+      ctx2.video.pause();
+      ctx2.engine.setState("ended");
+      ctx2.engine.savePosition(true);
+      (_a = Store.flushProgress) == null ? void 0 : _a.call(Store);
+      ctx2.controls.renderTimeline(ctx2.engine.position(), ctx2.engine.duration());
+      ctx2.controls.setPlayIcon();
+      ctx2.controls.showUi();
+      if (ctx2.current.nextEpisode && desktopPlayer()) ctx2.dialogs.showNextCard();
+    }
+    function wireStatus() {
+      Platform.onCastStatus((status) => {
+        var _a;
+        const previous = state;
+        state = status;
+        document.getElementById("playerLayer").classList.toggle("casting", status.connected);
+        document.getElementById("castSurface").classList.toggle("hidden", !status.connected);
+        document.getElementById("castDeviceName").textContent = status.deviceName || "";
+        document.getElementById("pCast").classList.toggle("active", status.connected);
+        document.getElementById("pQuality").disabled = status.connected;
+        document.getElementById("pSpeed").disabled = status.connected;
+        for (const id of ["pTracks", "pSubtitleFile", "pPip"]) {
+          const control = document.getElementById(id);
+          if (control) control.disabled = status.connected;
+        }
+        if (status.connected && !ctx2.closed && !ctx2.current.leaving) {
+          clearEnd();
+          if (!ctx2.current.castPending && ["PLAYING", "PAUSED"].includes(status.playerState)) {
+            ctx2.playback.wantPaused(status.playerState === "PAUSED");
+          }
+          ctx2.video.pause();
+          ctx2.engine.clearWaitingIndicator();
+          ctx2.controls.setLoading(false);
+          ctx2.engine.onTimeUpdate();
+          ctx2.controls.setPlayIcon();
+        } else if (previous.connected && !ctx2.closed && !ctx2.current.castPending && !ctx2.current.leaving) {
+          if (status.idleReason === "FINISHED") {
+            finish(previous);
+            ctx2.audio.buildAudioMenu();
+            return;
+          }
+          if (status.idleReason) ctx2.playback.wantPaused(true);
+          if (status.idleReason === "ERROR") toast("La reproducci\xF3n en la TV se interrumpi\xF3.");
+          else if (status.error) toast(status.error);
+          const point = Number.isFinite(previous.currentTime) ? Math.max(0, previous.currentTime) : ctx2.engine.position();
+          if (ctx2.current.compatibility) {
+            ctx2.audio.compatibleAudio(((_a = previous.activeTrackIds) == null ? void 0 : _a[0]) ?? ctx2.current.compatibility.audio, point);
+          } else {
+            if (ctx2.current.pending) ctx2.current.pending.position = point;
+            else ctx2.video.currentTime = point;
+            ctx2.engine.setPaused(ctx2.playback.intent.paused);
+          }
+        }
+        ctx2.audio.buildAudioMenu();
+      });
+    }
+    async function buildCastMenu() {
+      if (ctx2.closed || !ctx2.current) return;
+      const owner = ctx2.current, discovery = owner.castDiscovery = {};
+      const valid = () => !ctx2.closed && ctx2.current === owner && owner.castDiscovery === discovery && owner.libraryRevision === Store.libraryRevision && !owner.leaving;
+      const menu = document.getElementById("pCastMenu");
+      menu.innerHTML = '<div class="menu-head"><b>Transmitir</b><span>Conectar con tu TV</span></div><p class="menu-note menu-searching">Buscando dispositivos en tu red\u2026</p>';
+      if (state.connected) {
+        menu.textContent = "";
+        menu.appendChild(menuHead("Transmitir", "Conectado a " + (state.deviceName || "Chromecast")));
+        const stop = document.createElement("button");
+        stop.type = "button";
+        stop.className = "menu-load";
+        stop.textContent = "Dejar de transmitir";
+        stop.onclick = () => Platform.castStop();
+        menu.appendChild(stop);
+        return;
+      }
+      let result;
+      try {
+        result = await Platform.castDiscover();
+      } catch {
+        result = { ok: false, error: "No se pudieron buscar dispositivos. Puedes escribir la IP de tu TV." };
+      }
+      if (!valid() || state.connected) return;
+      menu.textContent = "";
+      menu.appendChild(menuHead("Transmitir", "Conectar con tu TV"));
+      const found = result.ok ? (result.devices || []).length : 0;
+      if (found) menu.appendChild(menuSection("Encontrados \xB7 " + found));
+      const note = document.createElement("p");
+      note.className = "menu-note";
+      note.textContent = result.ok && found ? "Tu TV y este equipo deben estar en la misma red." : result.error || "No encontramos dispositivos. Tu TV y este equipo deben estar en la misma red.";
+      async function connect(target) {
+        var _a, _b;
+        const request = ctx2.current;
+        if (!valid() || request.castPending || state.connected) return;
+        const wasPaused = ctx2.engine.isPaused();
+        const point = ctx2.engine.capture().position;
+        request.castPending = true;
+        ctx2.playback.wantPaused(wasPaused);
+        ctx2.video.pause();
+        const rawUrl = ctx2.current.activeUrl || ctx2.current.playbackUrl;
+        const rawDur = ctx2.engine.duration();
+        const rawAudio = (_a = ctx2.current.compatibility) == null ? void 0 : _a.audio;
+        const rawLang = ctx2.current.preferredAudioLanguage || ((_b = PlaybackTracks.audio(ctx2.video, ctx2.engine.hls).find((track) => track.selected)) == null ? void 0 : _b.language);
+        const payload = {
+          ...target,
+          url: rawUrl,
+          ...typeof ctx2.current.title === "string" && ctx2.current.title ? { title: ctx2.current.title } : {},
+          ...typeof ctx2.current.poster === "string" && ctx2.current.poster ? { poster: ctx2.current.poster } : {},
+          currentTime: point,
+          paused: wasPaused,
+          ...Number.isFinite(rawDur) && rawDur >= 0 ? { duration: rawDur } : {},
+          ...typeof rawAudio === "number" && Number.isFinite(rawAudio) && rawAudio >= 0 ? { audio: rawAudio } : {},
+          ...typeof rawLang === "string" && rawLang ? { audioLanguage: rawLang } : {}
+        };
+        menu.querySelectorAll("button").forEach((button2) => {
+          button2.disabled = true;
+        });
+        note.textContent = "Conectando con el dispositivo\u2026";
+        let connected = null;
+        try {
+          connected = await Platform.castStart(payload);
+        } catch (error) {
+          connected = { ok: false, error: (error == null ? void 0 : error.message) || "No se pudo conectar con el dispositivo." };
+        } finally {
+          request.castPending = false;
+        }
+        if (ctx2.closed || ctx2.current !== request || request.leaving) return;
+        if (connected == null ? void 0 : connected.ok) {
+          ctx2.video.pause();
+          menu.classList.add("hidden");
+          if (ctx2.playback.intent.paused !== wasPaused) command(ctx2.playback.intent.paused ? "pause" : "play");
+        } else {
+          note.textContent = (connected == null ? void 0 : connected.error) || "No se pudo conectar con el dispositivo.";
+          menu.querySelectorAll("button").forEach((button2) => {
+            button2.disabled = false;
+          });
+          if (ctx2.current.compatibility) ctx2.audio.compatibleAudio(ctx2.current.compatibility.audio, payload.currentTime);
+          else ctx2.engine.setPaused(ctx2.playback.intent.paused);
+        }
+      }
+      for (const device of result.devices || []) {
+        const label = `${device.name}${device.model ? " \xB7 " + device.model : ""}`;
+        const button2 = menuRow(label, { detail: "Disponible", onClick: () => connect({ deviceId: device.id }) });
+        button2.classList.add("cast-device");
+        button2.removeAttribute("role");
+        button2.removeAttribute("aria-checked");
+        menu.appendChild(button2);
+      }
+      menu.appendChild(note);
+      const manualLabel = document.createElement("label");
+      manualLabel.className = "cast-manual-label";
+      manualLabel.textContent = "Direcci\xF3n IP de la TV";
+      manualLabel.htmlFor = "pCastAddress";
+      const manual = document.createElement("div");
+      manual.className = "cast-manual";
+      const address = document.createElement("input");
+      address.id = "pCastAddress";
+      address.setAttribute("aria-label", "Direcci\xF3n IP del Chromecast");
+      address.inputMode = "decimal";
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Conectar por IP";
+      button.onclick = () => connect({ address: address.value.trim() });
+      manual.append(address, button);
+      const example = document.createElement("p");
+      example.className = "cast-manual-hint";
+      example.textContent = "Ejemplo: 192.168.1.50";
+      menu.append(manualLabel, manual, example);
+      const refresh = document.createElement("button");
+      refresh.type = "button";
+      refresh.className = "menu-refresh";
+      refresh.textContent = "Volver a buscar";
+      refresh.onclick = buildCastMenu;
+      menu.appendChild(refresh);
+    }
+    return {
+      get state() {
+        return state;
+      },
+      command,
+      clearEnd,
+      wireStatus,
+      buildCastMenu
+    };
+  }
+
+  // packages/player/src/audio.js
+  function createAudioController(ctx2) {
+    let audioMetadataReady = null;
+    const audioRank = (track) => PlaybackTracks.audioRank(track);
+    function bestSpanish(tracks) {
+      const rank = [0, 0, 2, 1, 3];
+      const torrent = isTorrent(ctx2.current.urls.find((s) => s.url === ctx2.current.activeUrl));
+      const score = (t) => rank[audioRank(t)] * 2 + Number(torrent && t.external === true);
+      return tracks.filter((t) => audioRank(t) >= 2).sort((a, b) => score(b) - score(a))[0];
+    }
+    function preferredTrack(tracks) {
+      var _a;
+      if (!ctx2.profilePlayback() && !((_a = ctx2.current) == null ? void 0 : _a.preferredAudioLanguage)) return;
+      const preference = ctx2.current.isAnime ? Store.settings.animeAudioPreference || "ja" : Store.settings.audioPreference || "latino";
+      const original = PlaybackTracks.key(ctx2.current.originalLanguage);
+      if (!ctx2.current.preferredAudioLanguage) {
+        if (preference === "castellano") return tracks.find((t) => audioRank(t) === 3) || bestSpanish(tracks);
+        if (preference === "latino") return bestSpanish(tracks) || original && tracks.find((t) => PlaybackTracks.trackLanguage(t) === original) || void 0;
+        const wanted2 = preference === "original" ? original : preference;
+        return tracks.find((t) => wanted2 && PlaybackTracks.trackLanguage(t) === wanted2) || tracks.find((t) => t.default);
+      }
+      const wanted = PlaybackTracks.key(ctx2.current.preferredAudioLanguage);
+      if (wanted && wanted !== "es") {
+        const selected = tracks.find((t) => PlaybackTracks.trackLanguage(t) === wanted);
+        if (selected) return selected;
+      }
+      return bestSpanish(tracks);
+    }
+    function restoreAudioPreference() {
+      if (!ctx2.current || ctx2.current.compatibility || ctx2.cast.state.connected || ctx2.current.userAudio) return;
+      const track = preferredTrack(PlaybackTracks.audio(ctx2.video, ctx2.engine.hls));
+      if (track && !track.selected) PlaybackTracks.select(ctx2.video, ctx2.engine.hls, track.index);
+    }
+    function notifyMetadataReady() {
+      audioMetadataReady == null ? void 0 : audioMetadataReady();
+    }
+    function waitForAudioMetadata() {
+      return new Promise((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          audioMetadataReady = null;
+          resolve();
+        };
+        const timer = setTimeout(done, 1e3);
+        audioMetadataReady = done;
+      });
+    }
+    async function inspectAudio(url, generation) {
+      var _a, _b, _c;
+      const result = await Platform.nativeProbe(url);
+      if (ctx2.closed || generation !== ctx2.sourceGeneration || !result.ok) return;
+      ctx2.current.mediaInfo = result.info;
+      ctx2.current.chapterIntro = ctx2.current.type === "tv" ? NebulaCore.introFromChapters(result.info.chapters || []) : null;
+      if (!ctx2.video.readyState) await waitForAudioMetadata();
+      if (ctx2.closed || generation !== ctx2.sourceGeneration || ctx2.cast.state.connected || ctx2.current.castPending) return;
+      restoreAudioPreference();
+      buildAudioMenu();
+      const desktop4k = Platform.matchAudio && ctx2.engine.isMovie4k() && NebulaCore.sourceHeight(ctx2.current.urls.find((s) => s.url === ctx2.current.activeUrl) || {}) === 2160;
+      const preferred = preferredTrack(result.info.audio);
+      const nativePreferred = preferred && PlaybackTracks.audio(ctx2.video, ctx2.engine.hls).some((track) => PlaybackTracks.key(track.language) === PlaybackTracks.key(preferred.language));
+      const token = ctx2.current.syncToken;
+      if (!ctx2.engine.hls && result.info.audio.length && !ctx2.cast.state.connected && (!((_a = ctx2.video.audioTracks) == null ? void 0 : _a.length) || preferred && !nativePreferred || desktop4k && result.info.audio.length > 1)) {
+        ctx2.current.compatAttempted = true;
+        await compatibleAudio((preferred == null ? void 0 : preferred.index) ?? ((_b = result.info.audio.find((track) => track.default)) == null ? void 0 : _b.index) ?? result.info.audio[0].index, ctx2.engine.capture().position);
+      }
+      if (desktop4k && !ctx2.closed && ((_c = ctx2.current) == null ? void 0 : _c.syncToken) === token) supplementAudio().catch(() => {
+      });
+    }
+    async function supplementAudio() {
+      var _a, _b;
+      if (!ctx2.engine.isMovie4k() || !Platform.matchAudio || ctx2.cast.state.connected || ctx2.engine.hls) return;
+      const owner = ctx2.current, token = owner.syncToken;
+      const source = owner.urls.find((s) => s.url === owner.activeUrl);
+      const info = owner.mediaInfo;
+      if (!source || NebulaCore.sourceHeight(source) !== 2160 || !((_a = info == null ? void 0 : info.audio) == null ? void 0 : _a.length)) return;
+      const frame = (_b = info.video) == null ? void 0 : _b[0];
+      if ((frame == null ? void 0 : frame.width) && frame.height && frame.width < 3800 && frame.height < 2100) return;
+      const hasLatin = info.audio.some((t) => audioRank(t) === 4 || audioRank(t) === 2 && PlaybackTracks.spanishScore(source.name) === 4);
+      const hasEnglish = info.audio.some((t) => PlaybackTracks.trackLanguage(t) === "en");
+      if (hasLatin && hasEnglish) return;
+      const direct = owner.urls.filter((s) => !isTorrent(s) && NebulaCore.sourceHeight(s) === 1080 && s.url !== source.url);
+      const quality = (s) => PlaybackTracks.spanishScore(s.name);
+      const spanish = direct.filter((s) => quality(s) >= 2).sort((a, b) => quality(b) - quality(a))[0];
+      const english = direct.find((s) => PlaybackTracks.sourceParts(s.name).languages.includes("Ingl\xE9s"));
+      const backups = [...new Set([!hasLatin && spanish, !hasEnglish && english, direct.find((s) => quality(s) < 2), direct[0]].filter(Boolean).map((s) => s.url))].slice(0, 3);
+      if (!backups.length) return;
+      owner.syncPending = true;
+      buildAudioMenu();
+      const result = await Platform.matchAudio(owner.playbackUrl, backups, Math.max(0, ctx2.engine.capture().position || 0)).catch(() => null);
+      if (ctx2.closed || ctx2.current !== owner || owner.syncToken !== token) return;
+      owner.syncPending = false;
+      if (!(result == null ? void 0 : result.ok) || !result.info.audio.some((t) => t.external)) {
+        buildAudioMenu();
+        return;
+      }
+      owner.mediaInfo = result.info;
+      buildAudioMenu();
+      const choice = preferredTrack(result.info.audio);
+      if (!(choice == null ? void 0 : choice.external) || owner.userAudio || ctx2.cast.state.connected || owner.castPending || owner.compatSeekTarget) return;
+      const snapshot = ctx2.engine.capture();
+      await compatibleAudio(choice.index, snapshot.position, snapshot);
+    }
+    async function compatibleAudio(audio, time, restore = ctx2.engine.capture()) {
+      var _a, _b, _c;
+      ctx2.cast.clearEnd();
+      ctx2.engine.clearPlaybackTimers();
+      if (ctx2.current) ctx2.current.compatSeekTarget = null;
+      const generation = ++ctx2.sourceGeneration;
+      const source = ctx2.current.playbackUrl || ctx2.current.activeUrl;
+      const target = Math.max(0, Number(time) || 0);
+      const wasCompatible = Boolean(ctx2.current.compatibility);
+      ctx2.playback.begin({ ...restore, position: target });
+      ctx2.engine.setState("loading");
+      ctx2.current.pending = { ...restore, position: target, generation, preparingAudio: audio };
+      ctx2.video.pause();
+      if (wasCompatible) {
+        ctx2.controls.setStage(target > 1 ? resumeStage(target) : "Cargando video\u2026", false);
+        ctx2.engine.scheduleWaitingIndicator(650);
+      } else {
+        ctx2.controls.setStage("Preparando una versi\xF3n compatible\u2026", true);
+        ctx2.controls.setLoading(true);
+      }
+      let result;
+      try {
+        result = await Platform.nativePrepare(source, audio, target);
+      } catch (error) {
+        result = { ok: false, error: error.message };
+      }
+      if (ctx2.closed || generation !== ctx2.sourceGeneration || ((_a = ctx2.current.compatSeekTarget) == null ? void 0 : _a.generation) === generation || !ctx2.engine.preparingAudio()) return;
+      delete ctx2.current.pending.preparingAudio;
+      if (!result.ok) {
+        ctx2.engine.clearWaitingIndicator();
+        ctx2.current.compatAttempted = true;
+        ctx2.current.recovering = false;
+        return ctx2.engine.handleSourceError(Error(result.error));
+      }
+      ctx2.engine.destroyHlsOnly();
+      ctx2.current.compatibility = result;
+      ctx2.current.mediaInfo = result.info;
+      ctx2.current.chapterIntro = ctx2.current.type === "tv" ? NebulaCore.introFromChapters(result.info.chapters || []) : null;
+      ctx2.current.compatAttempted = true;
+      if (!wasCompatible) {
+        const track = (_c = (_b = result.info) == null ? void 0 : _b.video) == null ? void 0 : _c[0];
+        const size = track ? ` (${track.width}\xD7${track.height})` : "";
+        if (typeof App !== "undefined" && App.toastAction) App.toastAction(`Reproduciendo versi\xF3n compatible${size}.`, "Otras fuentes", () => {
+          ctx2.controls.showUi();
+          ctx2.controls.toggleMenu("pQualityMenu", ctx2.controls.buildQualityMenu);
+        });
+        else toast(`La fuente no se pudo reproducir tal cual; usando una versi\xF3n compatible${size}.`);
+      }
+      ctx2.controls.setStage(target > 1 ? resumeStage(target) : "Cargando video\u2026", !wasCompatible);
+      if (ctx2.current.compatVideoTranscoded) {
+        const converted = new URL(result.url);
+        converted.searchParams.set("transcode", "1");
+        ctx2.video.src = converted.href;
+      } else {
+        ctx2.video.src = result.url;
+      }
+      ctx2.video.load();
+      ctx2.engine.watchStartup();
+      if (ctx2.engine.shouldPlay()) ctx2.video.play().catch(() => {
+      });
+      buildAudioMenu();
+    }
+    function buildAudioMenu() {
+      var _a, _b, _c, _d, _e, _f, _g, _h;
+      const menu = document.getElementById("pAudioMenu");
+      menu.textContent = "";
+      const remote = ctx2.cast.state.connected;
+      const mkv = ctx2.engine.mkv;
+      const embedded = (mkv == null ? void 0 : mkv.tracks.length) ? mkv.tracks.map((track) => ({ ...track, selected: track.index === mkv.audioIndex })) : PlaybackTracks.audio(ctx2.video, ctx2.engine.hls);
+      const probed = !remote && ((_b = (_a = ctx2.current) == null ? void 0 : _a.mediaInfo) == null ? void 0 : _b.audio.length) && (ctx2.current.compatibility || ctx2.current.mediaInfo.audio.some((t) => t.external) || ctx2.current.mediaInfo.audio.length > embedded.length);
+      const tracks = remote ? (ctx2.cast.state.tracks || []).filter((t) => t.type === "AUDIO").map((t) => {
+        var _a2;
+        return { index: t.id, name: t.name || PlaybackTracks.language(t.language) || "Audio de TV", selected: (_a2 = ctx2.cast.state.activeTrackIds) == null ? void 0 : _a2.includes(t.id) };
+      }) : probed ? ctx2.current.mediaInfo.audio.map((track) => ({ index: track.index, language: PlaybackTracks.trackLanguage(track), name: `${track.name || PlaybackTracks.language(track.language) || "Pista " + (track.index + 1)}${track.channels ? " \xB7 " + track.channels + " canales" : ""}`, selected: ctx2.current.compatibility ? ctx2.current.compatibility.audio === track.index : track.default })) : embedded;
+      const selected = tracks.find((track) => track.selected);
+      document.getElementById("pAudio").title = selected ? `Audio: ${selected.name}` : "Pistas de audio";
+      if (selected) {
+        const corto = String(selected.name || "").split("\xB7")[0].split(" - ")[0].trim();
+        const span = document.querySelector("#pAudio span");
+        if (span && corto) span.textContent = "Audio \xB7 " + corto;
+      }
+      menu.appendChild(menuHead("Audio", remote ? "Audio en tu TV" : "Pistas de audio"));
+      tracks.forEach((track) => {
+        const button = menuRow(String(track.name).replace(/ - [^·]+/, ""), { selected: track.selected });
+        button.onclick = () => {
+          var _a2;
+          if (!remote) ctx2.current.userAudio = true;
+          if (!remote && track.language) {
+            ctx2.current.preferredAudioLanguage = track.language;
+            if (ctx2.profilePlayback()) {
+              const lang = PlaybackTracks.trackLanguage(track);
+              const pref = lang === "es" ? audioRank(track) === 3 ? "castellano" : "latino" : ["en", "ja"].includes(lang) ? lang : "original";
+              (_a2 = Store.setSetting) == null ? void 0 : _a2.call(Store, ctx2.current.isAnime ? "animeAudioPreference" : "audioPreference", pref);
+            }
+          }
+          if (remote) ctx2.cast.command("audio", track.index);
+          else if (mkv) {
+            if (mkv.audioIndex !== track.index) ctx2.engine.seekMkv(ctx2.engine.position(), track.index);
+          } else if (probed) compatibleAudio(track.index, ctx2.engine.capture().position);
+          else PlaybackTracks.select(ctx2.video, ctx2.engine.hls, track.index);
+          menu.classList.add("hidden");
+          toast(`Audio: ${track.name}`);
+        };
+        menu.appendChild(button);
+      });
+      if (!remote && ((_c = ctx2.current) == null ? void 0 : _c.syncPending)) menu.appendChild(menuSection("Sincronizando audio del servidor\u2026"));
+      const external = !remote && selected && ((_d = ctx2.current.mediaInfo) == null ? void 0 : _d.audio.find((t) => t.external && t.index === selected.index));
+      if ((external == null ? void 0 : external.sync) && Platform.adjustAudio) {
+        const sync = external.sync;
+        const ms = sync.baseMs - Math.round(ctx2.engine.position() * sync.ratePpm / 1e3);
+        menu.appendChild(menuSection("Sincronizar audio \xB7 " + ms + " ms", sync.ratePpm ? "Ajuste din\xE1mico" : "Ajuste de esta versi\xF3n"));
+        for (const step of [-100, -20, -5, 5, 20, 100, 0]) {
+          const label = step === 0 ? "Restablecer" : (step < 0 ? "Adelantar " : "Retrasar ") + Math.abs(step) + " ms";
+          menu.appendChild(menuRow(label, {
+            onClick: async () => {
+              const gen = ctx2.sourceGeneration;
+              const changed = await Platform.adjustAudio(ctx2.current.playbackUrl, external.index, step).catch(() => null);
+              if (ctx2.closed || gen !== ctx2.sourceGeneration || !(changed == null ? void 0 : changed.ok)) return;
+              menu.classList.add("hidden");
+              await compatibleAudio(external.index, ctx2.engine.capture().position);
+            }
+          }));
+        }
+      }
+      if (!tracks.length) {
+        const note = document.createElement("p");
+        note.className = "menu-note";
+        note.textContent = remote ? "El televisor est\xE1 usando el audio predeterminado de esta fuente." : ((_e = ctx2.current) == null ? void 0 : _e.mediaInfo) && !ctx2.current.mediaInfo.audio.length ? "Este archivo no incluye pistas de audio." : "Se est\xE1 usando el audio predeterminado de esta fuente.";
+        menu.appendChild(note);
+      }
+      if (!tracks.length && ((_g = (_f = document.body) == null ? void 0 : _f.classList) == null ? void 0 : _g.contains("platform-tv"))) {
+        const back = document.createElement("button");
+        back.type = "button";
+        back.textContent = "Volver";
+        back.onclick = () => menu.classList.add("hidden");
+        menu.appendChild(back);
+      }
+      if (((_h = ctx2.current) == null ? void 0 : _h.compatibility) && !remote) {
+        const note = document.createElement("p");
+        note.className = "menu-note";
+        note.textContent = "Reproducci\xF3n compatible. Se conserva el idioma seleccionado.";
+        menu.appendChild(note);
+      }
+    }
+    return {
+      notifyMetadataReady,
+      restoreAudioPreference,
+      inspectAudio,
+      compatibleAudio,
+      buildAudioMenu
+    };
+  }
+
+  // packages/player/src/dialogs.js
+  function createDialogsController(ctx2) {
+    let diagnosticTimer = null;
+    let dialogTimer = null;
+    let nextCard = null;
+    let nextCardTimer = null;
+    const modeLabel = () => {
+      var _a, _b;
+      return ((_a = ctx2.current) == null ? void 0 : _a.playbackMode) === "fixed4k" ? "4K fijo" : ((_b = ctx2.current) == null ? void 0 : _b.playbackMode) === "manual" ? "Manual" : "Auto";
+    };
+    function diagnostics() {
+      var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k;
+      const q = (_b = (_a = ctx2.video).getVideoPlaybackQuality) == null ? void 0 : _b.call(_a), time = ctx2.video.currentTime;
+      let buffer = 0;
+      for (let i = 0; i < (((_c = ctx2.video.buffered) == null ? void 0 : _c.length) || 0); i++) {
+        if (ctx2.video.buffered.start(i) <= time && ctx2.video.buffered.end(i) >= time) buffer = ctx2.video.buffered.end(i) - time;
+      }
+      const hls = ctx2.engine.hls;
+      const level = (_d = hls == null ? void 0 : hls.levels) == null ? void 0 : _d[hls.currentLevel], bitrate = Number((level == null ? void 0 : level.bitrate) || ((_f = (_e = ctx2.current) == null ? void 0 : _e.mediaInfo) == null ? void 0 : _f.bitrate)) || 0;
+      return {
+        errors: ctx2.engine.playbackErrors.slice(),
+        mode: modeLabel(),
+        resolution: ctx2.video.videoWidth > 0 ? `${ctx2.video.videoWidth} \xD7 ${ctx2.video.videoHeight}` : "Esperando video",
+        codec: String(((_j = (_i = (_h = (_g = ctx2.current) == null ? void 0 : _g.mediaInfo) == null ? void 0 : _h.video) == null ? void 0 : _i[0]) == null ? void 0 : _j.codec) || (level == null ? void 0 : level.videoCodec) || "Sin datos").replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, 40),
+        readMbps: Number.isFinite((_k = ctx2.current) == null ? void 0 : _k.readMbps) ? Number(ctx2.current.readMbps.toFixed(2)) : null,
+        bitrateMbps: bitrate > 0 ? Number((bitrate / 1e6).toFixed(2)) : null,
+        bufferSeconds: Number(buffer.toFixed(1)),
+        displayedFrames: (q == null ? void 0 : q.totalVideoFrames) > 0 ? Math.max(0, q.totalVideoFrames - q.droppedVideoFrames) : null,
+        droppedFrames: (q == null ? void 0 : q.totalVideoFrames) > 0 ? q.droppedVideoFrames : null,
+        state: ctx2.playback.state
+      };
+    }
+    function diagnosticsText() {
+      const d = diagnostics();
+      return `Modo: ${d.mode} \xB7 ${d.resolution}
+C\xF3dec: ${d.codec}
+Lectura de esta fuente: ${d.readMbps === null ? "Sin muestra a\xFAn" : d.readMbps + " Mbps"}
+Bitrate declarado: ${d.bitrateMbps === null ? "No informado" : d.bitrateMbps + " Mbps"}
+Video en b\xFAfer: ${d.bufferSeconds} s
+Fotogramas mostrados: ${d.displayedFrames ?? "No informado"} \xB7 Perdidos: ${d.droppedFrames ?? "No informado"}
+Estado: ${{ closed: "Cerrado", loading: "Cargando", playing: "Reproduciendo", paused: "Pausado", seeking: "Buscando posici\xF3n", ended: "Finalizado", error: "Error" }[d.state] || d.state}
+La muestra de lectura no equivale a tu velocidad de Internet. Un b\xFAfer lleno puede reducir la lectura.`;
+    }
+    function closeDiagnostics() {
+      var _a, _b;
+      clearInterval(diagnosticTimer);
+      diagnosticTimer = null;
+      document.getElementById("pDialog").classList.add("hidden");
+      (_b = (_a = document.getElementById("pInfo")) == null ? void 0 : _a.focus) == null ? void 0 : _b.call(_a);
+    }
+    function showDiagnostics() {
+      clearInterval(diagnosticTimer);
+      const owner = ctx2.current, dlg = document.getElementById("pDialog");
+      dlg.innerHTML = '<div class="p-dialog-card p-diagnostics"><h2>Diagn\xF3stico de reproducci\xF3n</h2><pre id="pdValues" aria-live="off"></pre><div class="p-dialog-actions"><button class="btn" id="pdMeasure">Medir esta fuente</button><button class="btn" id="pdCopy">Copiar informe</button><button class="btn primary" id="pdClose">Cerrar</button></div><p id="pdStatus" role="status"></p></div>';
+      const update = () => {
+        if (ctx2.closed || ctx2.current !== owner) {
+          clearInterval(diagnosticTimer);
+          return;
+        }
+        const values = document.getElementById("pdValues");
+        if (!values) {
+          clearInterval(diagnosticTimer);
+          return;
+        }
+        values.textContent = diagnosticsText();
+      };
+      update();
+      diagnosticTimer = setInterval(update, 1e3);
+      dlg.querySelector("#pdClose").onclick = closeDiagnostics;
+      dlg.querySelector("#pdCopy").onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(JSON.stringify(diagnostics(), null, 2));
+          dlg.querySelector("#pdStatus").textContent = "Informe copiado";
+        } catch {
+          dlg.querySelector("#pdStatus").textContent = "No se pudo copiar el informe";
+        }
+      };
+      dlg.querySelector("#pdMeasure").onclick = async () => {
+        const button = dlg.querySelector("#pdMeasure");
+        if (button.disabled) return;
+        button.disabled = true;
+        dlg.querySelector("#pdStatus").textContent = "Midiendo una muestra de esta fuente\u2026";
+        try {
+          const result = await Platform.nativeMeasure(ctx2.current.lastFragmentUrl || ctx2.current.playbackUrl);
+          if (ctx2.current !== owner || ctx2.closed) return;
+          if (result.ok) {
+            ctx2.current.readMbps = result.mbps;
+            update();
+            dlg.querySelector("#pdStatus").textContent = `Muestra: ${(result.bytes / 1048576).toFixed(1)} MB en ${(result.elapsedMs / 1e3).toFixed(1)} s. Puede competir brevemente con la reproducci\xF3n.`;
+          } else {
+            dlg.querySelector("#pdStatus").textContent = result.error || "No se pudo medir esta fuente";
+          }
+        } catch {
+          dlg.querySelector("#pdStatus").textContent = "La medici\xF3n no est\xE1 disponible para esta fuente.";
+        } finally {
+          button.disabled = false;
+        }
+      };
+      dlg.classList.remove("hidden");
+      focusDialog("Diagn\xF3stico de reproducci\xF3n");
+    }
+    function showSourceDialog() {
+      const owner = ctx2.current, restore = ctx2.engine.capture();
+      const allowAuto = owner && (owner.playbackMode === "fixed4k" || owner.lockedSource) && owner.kind !== "local" && owner.kind !== "trailer" && (owner.lockedLevel || owner.urls.some((source) => compatibleSource(source) && (source.url !== owner.activeUrl || /\.m3u8($|[?#])/i.test(source.url) || !NebulaCore.sourceHeight(source))));
+      ctx2.engine.cancelReconnect();
+      ctx2.engine.clearPlaybackTimers();
+      if (ctx2.current) ctx2.current.compatSeekTarget = null;
+      ctx2.engine.setState("error");
+      if (owner) owner.pending = { ...restore, generation: ++ctx2.sourceGeneration };
+      ctx2.engine.destroyStream();
+      Platform.nativeStop();
+      Platform.releaseVideo().catch(() => {
+      });
+      ctx2.controls.setLoading(false);
+      const dlg = document.getElementById("pDialog");
+      const title = "No pudimos reproducir este t\xEDtulo";
+      const ext = Store.settings.externalPlayer ? '<button class="btn" id="psOpenExt">Abrir con reproductor externo</button>' : "";
+      dlg.innerHTML = `<div class="p-dialog-card p-error-card">
+      <span class="p-error-icon" aria-hidden="true"></span>
+      <h2>${title}</h2>
+      <div class="p-dialog-actions">
+        <button class="btn primary" id="psRetry">Reintentar</button>
+        ${allowAuto ? '<button class="btn" id="psAuto">Usar Auto esta vez</button>' : ""}
+        <button class="btn p-dialog-quiet" id="psClose">Volver</button>
+        ${ext}
+      </div>
+    </div>`;
+      dlg.classList.remove("hidden");
+      focusDialog(title);
+      const retry = dlg.querySelector("#psRetry");
+      const restart = (useAuto) => {
+        if (ctx2.closed || !owner || ctx2.current !== owner || retry.disabled || owner.libraryRevision !== Store.libraryRevision) return;
+        retry.disabled = true;
+        dlg.classList.add("hidden");
+        owner.tried = /* @__PURE__ */ new Set();
+        owner.recovering = false;
+        owner.compatAttempted = false;
+        if (useAuto) {
+          if (owner.activeUrl && !owner.lockedLevel && owner.urls.some((s) => compatibleSource(s) && s.url !== owner.activeUrl)) {
+            owner.tried.add(owner.activeUrl);
+          }
+          owner.playbackMode = "auto";
+          owner.sourcePicked = false;
+          owner.lockedLevel = null;
+          owner.lockedSource = null;
+        }
+        ctx2.engine.setState("loading");
+        return ctx2.engine.attachSource(useAuto ? null : owner.lockedSource || owner.url, owner.urls, restore);
+      };
+      retry.onclick = () => restart(false);
+      if (allowAuto) dlg.querySelector("#psAuto").onclick = () => restart(true);
+      dlg.querySelector("#psClose").onclick = () => {
+        dlg.classList.add("hidden");
+        ctx2.engine.close();
+      };
+      const e = dlg.querySelector("#psOpenExt");
+      if (e) {
+        e.onclick = async () => {
+          dlg.classList.add("hidden");
+          let opened = false;
+          try {
+            opened = await Platform.openExternalPlayer(Store.settings.externalPlayer, [ctx2.current.playbackUrl || ctx2.current.activeUrl].filter(Boolean));
+          } catch {
+          }
+          if (!opened) toast("No se pudo abrir el reproductor externo. Vuelve a elegirlo en Ajustes con \xABElegir\u2026\xBB.");
+        };
+      }
+    }
+    function showResumeDialog(saved) {
+      const dlg = document.getElementById("pDialog");
+      const at = Number(saved.position) || 0, total = Number(saved.duration) || 0;
+      const left = Math.max(1, Math.round((total - at) / 60));
+      const pct = total ? Math.min(100, Math.max(0, at / total * 100)) : 0;
+      const art = ctx2.current.backdrop || ctx2.current.poster || saved.poster || "";
+      const episode = ctx2.current.season ? `T${ctx2.current.season} \xB7 E${ctx2.current.episode}` : "";
+      const name = String(ctx2.current.title || "").split(" \u2014 ")[0];
+      dlg.innerHTML = `
+      <div class="p-dialog-card p-resume-card">
+        <h2>\xBFContinuar viendo?</h2>
+        <p>Te quedaste en ${fmtTime(at)}${total ? " de " + fmtTime(total) : ""}.</p>
+        <div class="p-resume-item" aria-hidden="true">
+          ${styleUrl(art) ? `<span class="p-resume-art" style="background-image:${escapeText(styleUrl(art))}"></span>` : ""}
+          <span class="p-resume-text"><b>${escapeText(name)}</b>${episode ? `<span>${episode}</span>` : ""}<i class="p-resume-bar"><i style="width:${pct.toFixed(1)}%"></i></i><span>Quedan ${left} min</span></span>
+        </div>
+        <div class="p-dialog-actions">
+          <button class="btn primary" id="rdYes"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Continuar desde ${fmtTime(at)}</button>
+          <button class="btn" id="rdNo"><svg class="icon" aria-hidden="true"><use href="#i-reload"/></svg>Empezar de nuevo</button>
+        </div>
+        <p class="p-dialog-keys" aria-hidden="true"><kbd>Enter</kbd> contin\xFAa \xB7 <kbd>Esc</kbd> sale del reproductor</p>
+      </div>`;
+      dlg.classList.remove("hidden");
+      focusDialog("Continuar viendo");
+      const owner = ctx2.current;
+      const start = (time) => {
+        if (ctx2.closed || ctx2.current !== owner || !owner.resumeChoice) return;
+        owner.resumeChoice = null;
+        ctx2.playback.wantPaused(false);
+        ctx2.engine.seekTo(time);
+        dlg.classList.add("hidden");
+        ctx2.engine.watchStartup();
+        ctx2.video.play().catch(() => {
+        });
+      };
+      dlg.querySelector("#rdYes").onclick = () => start(saved.position);
+      dlg.querySelector("#rdNo").onclick = () => start(0);
+    }
+    async function openNextEpisode(owner) {
+      const active = () => !ctx2.closed && ctx2.current === owner && owner.libraryRevision === Store.libraryRevision;
+      if (!(owner == null ? void 0 : owner.nextEpisode) || owner.openingNext || !active()) return;
+      owner.openingNext = true;
+      hideNextCard();
+      const button = document.getElementById("pNextEp");
+      button == null ? void 0 : button.setAttribute("aria-busy", "true");
+      try {
+        await owner.nextEpisode.open(active);
+      } catch {
+        if (active()) toast("No se pudo abrir el siguiente episodio.");
+      } finally {
+        owner.openingNext = false;
+        if (active()) button == null ? void 0 : button.removeAttribute("aria-busy");
+      }
+    }
+    function syncNextButton() {
+      var _a, _b, _c, _d, _e, _f, _g;
+      const desktop = !((_c = (_b = (_a = document.body) == null ? void 0 : _a.classList) == null ? void 0 : _b.contains) == null ? void 0 : _c.call(_b, "platform-android")) && !((_f = (_e = (_d = document.body) == null ? void 0 : _d.classList) == null ? void 0 : _e.contains) == null ? void 0 : _f.call(_e, "platform-tv"));
+      const host = document.querySelector(desktop ? ".p-ctrl-right" : ".p-top-actions");
+      if (!host) return;
+      let btn = document.getElementById("pNextEp");
+      if (!ctx2.current || !ctx2.current.nextEpisode) {
+        if (btn) btn.remove();
+        return;
+      }
+      if (((_g = btn == null ? void 0 : btn.getAttribute) == null ? void 0 : _g.call(btn, "aria-busy")) && !ctx2.current.openingNext) btn.removeAttribute("aria-busy");
+      if (!btn) {
+        btn = document.createElement("button");
+        btn.id = "pNextEp";
+        btn.className = "player-tool";
+        btn.title = "Siguiente episodio";
+        btn.innerHTML = (desktop ? '<svg class="icon" aria-hidden="true"><use href="#i-next"/></svg>' : "") + "<span>Siguiente</span>";
+        btn.onclick = () => openNextEpisode(ctx2.current);
+        if (desktop) host.appendChild(btn);
+        else host.insertBefore(btn, host.firstChild);
+      }
+    }
+    function showNextEpisodeDialog() {
+      if (!ctx2.current || !ctx2.current.nextEpisode) return;
+      const dlg = document.getElementById("pDialog");
+      dlg.innerHTML = `
+      <div class="p-dialog-card">
+        <h2>Siguiente cap\xEDtulo</h2>
+        <p>Cap\xEDtulo actual: ${ctx2.current.episode}<br/>Siguiente: ${escapeText(ctx2.current.nextEpisode.label)}</p>
+        <div class="p-dialog-actions">
+          <button class="btn" id="neNo">Ahora no</button>
+          <button class="btn primary" id="neYes">Reproducir \u25B8</button>
+        </div>
+      </div>`;
+      dlg.classList.remove("hidden");
+      focusDialog("Siguiente cap\xEDtulo");
+      dlg.querySelector("#neYes").onclick = () => {
+        dlg.classList.add("hidden");
+        openNextEpisode(ctx2.current);
+      };
+      dlg.querySelector("#neNo").onclick = () => dlg.classList.add("hidden");
+      clearTimeout(dialogTimer);
+      dialogTimer = setTimeout(() => dlg.classList.add("hidden"), 2e4);
+    }
+    function hideNextCard() {
+      var _a, _b, _c;
+      clearInterval(nextCardTimer);
+      nextCardTimer = null;
+      if (!nextCard) return;
+      nextCard.remove();
+      nextCard = null;
+      (_c = (_b = (_a = document.getElementById("playerLayer")) == null ? void 0 : _a.classList) == null ? void 0 : _b.remove) == null ? void 0 : _c.call(_b, "next-card-open");
+    }
+    function showNextCard() {
+      var _a;
+      if (nextCard || !((_a = ctx2.current) == null ? void 0 : _a.nextEpisode) || ctx2.current.openingNext) return;
+      const owner = ctx2.current;
+      const auto = !owner.castEnd && Store.settings.autoPlayNext !== false;
+      const art = ctx2.current.backdrop || ctx2.current.poster || "";
+      const card = document.createElement("div");
+      card.className = "p-next-card";
+      card.id = "pNextCard";
+      card.setAttribute("role", "group");
+      card.setAttribute("aria-label", "Siguiente episodio");
+      card.innerHTML = `
+      ${styleUrl(art) ? `<span class="p-next-art" aria-hidden="true" style="background-image:${escapeText(styleUrl(art))}"></span>` : ""}
+      <span class="p-next-body">
+        <span class="p-next-over">Siguiente episodio</span>
+        <b class="p-next-title">${escapeText(String(ctx2.current.nextEpisode.label || "").replace(/^T(\d+)·E(\d+)/, "T$1 \xB7 E$2"))}</b>
+        <span class="p-next-actions">
+          <button type="button" class="btn primary p-next-play"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>${owner.castEnd ? "Reproducir en este equipo" : "Reproducir ahora"}${auto ? '<span class="p-next-count">10 s</span><i class="p-next-bar" aria-hidden="true"></i>' : ""}</button>
+          <button type="button" class="btn p-next-credits">${owner.castEnd ? "Cerrar" : "Ver cr\xE9ditos"}</button>
+        </span>
+      </span>`;
+      const play = () => openNextEpisode(owner);
+      card.querySelector(".p-next-play").onclick = play;
+      card.querySelector(".p-next-credits").onclick = () => {
+        var _a2, _b;
+        owner.nextCardDismissed = true;
+        hideNextCard();
+        (_b = (_a2 = document.getElementById("pPlayPause")) == null ? void 0 : _a2.focus) == null ? void 0 : _b.call(_a2);
+      };
+      document.getElementById("playerLayer").appendChild(card);
+      document.getElementById("playerLayer").classList.add("next-card-open");
+      nextCard = card;
+      if (!auto) return;
+      let left = 10;
+      const count = card.querySelector(".p-next-count"), bar = card.querySelector(".p-next-bar");
+      nextCardTimer = setInterval(() => {
+        var _a2, _b;
+        if (ctx2.closed || ctx2.current !== owner) {
+          hideNextCard();
+          return;
+        }
+        const playing = (_b = (_a2 = document.getElementById("playerLayer")) == null ? void 0 : _a2.dataset) == null ? void 0 : _b.state;
+        if (playing !== "playing" && playing !== "ended" || ctx2.video.paused && !ctx2.video.ended) return;
+        left = Math.max(0, left - 0.25);
+        const remaining = Math.ceil(left) + " s";
+        if (count && count.textContent !== remaining) count.textContent = remaining;
+        if (bar) bar.style.width = (10 - left) / 10 * 100 + "%";
+        if (left <= 0) play();
+      }, 250);
+    }
+    function syncNextCard(t, d) {
+      var _a, _b, _c, _d, _e, _f;
+      if (!((_a = ctx2.current) == null ? void 0 : _a.nextEpisode) || ctx2.current.openingNext || !desktopPlayer() || ctx2.cast.state.connected || !(d > 60) || ((_c = (_b = document.getElementById("playerLayer")) == null ? void 0 : _b.dataset) == null ? void 0 : _c.state) === "error") {
+        hideNextCard();
+        return;
+      }
+      if (!ctx2.video.paused && d - t > 0 && d - t <= Math.min(90, d / 4)) (_e = (_d = ctx2.current.nextEpisode).prepare) == null ? void 0 : _e.call(_d);
+      const outro = Number((_f = ctx2.current.remoteOutro) == null ? void 0 : _f.start);
+      if (outro > d / 2 && ctx2.current.remoteOutro.end < d - 1.5) {
+        hideNextCard();
+        return;
+      }
+      const start = Number.isFinite(outro) && outro > d / 2 ? outro : d - 30;
+      if (t < start) {
+        if (t < start - 5) ctx2.current.nextCardDismissed = false;
+        hideNextCard();
+        return;
+      }
+      if (!ctx2.current.nextCardDismissed) showNextCard();
+    }
+    function clearTimers() {
+      clearInterval(diagnosticTimer);
+      diagnosticTimer = null;
+      clearTimeout(dialogTimer);
+      dialogTimer = null;
+    }
+    return {
+      closeDiagnostics,
+      showDiagnostics,
+      showSourceDialog,
+      showResumeDialog,
+      syncNextButton,
+      showNextEpisodeDialog,
+      hideNextCard,
+      showNextCard,
+      syncNextCard,
+      clearTimers
+    };
+  }
+
+  // packages/player/src/controls.js
+  var MENU_IDS = ["pSpeedMenu", "pQualityMenu", "pAudioMenu", "pTracksMenu", "pCastMenu"];
+  function createControlsController(ctx2) {
+    let hideTimer = null;
+    let hideDeferred = false;
+    let seekGesture = null;
+    const loadingVisible = () => !document.getElementById("playerLoading").classList.contains("hidden");
+    function setLoading(active) {
+      ctx2.video.classList.toggle("buffering", active);
+      document.getElementById("playerLoading").classList.toggle("hidden", !active);
+      if (!active && hideDeferred && !ctx2.closed) {
+        hideDeferred = false;
+        scheduleHide();
+      }
+    }
+    function setStage(text, starting) {
+      const label = document.getElementById("playerLoadingText");
+      if (label && typeof text === "string") label.textContent = text;
+      if (typeof starting === "boolean") {
+        document.getElementById("playerLayer").classList.toggle("starting", starting);
+        document.getElementById("playerLoading").classList.toggle("starting", starting);
+      }
+    }
+    function toggleMenu(id, builder) {
+      MENU_IDS.forEach((m) => {
+        if (m !== id) document.getElementById(m).classList.add("hidden");
+      });
+      const menu = document.getElementById(id);
+      if (menu.classList.contains("hidden")) {
+        builder();
+        menu.classList.remove("hidden");
+      } else menu.classList.add("hidden");
+    }
+    function buildSpeedMenu() {
+      var _a;
+      const menu = document.getElementById("pSpeedMenu");
+      menu.innerHTML = "";
+      const speeds = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+      speeds.forEach((s) => {
+        var _a2;
+        const b = document.createElement("button");
+        b.textContent = s === 1 ? "Normal (1x)" : `${s}x`;
+        if ((((_a2 = ctx2.current.pending) == null ? void 0 : _a2.rate) ?? ctx2.video.playbackRate) === s) b.classList.add("sel");
+        b.onclick = () => {
+          ctx2.video.playbackRate = s;
+          if (ctx2.current.pending) ctx2.current.pending.rate = s;
+          if (ctx2.engine.reconnect) ctx2.engine.reconnect.restore.rate = s;
+          document.getElementById("pSpeed").textContent = `${s}x`;
+          menu.classList.add("hidden");
+        };
+        menu.appendChild(b);
+      });
+      document.getElementById("pSpeed").textContent = `${((_a = ctx2.current.pending) == null ? void 0 : _a.rate) ?? ctx2.video.playbackRate}x`;
+    }
+    function buildQualityMenu() {
+      var _a, _b, _c, _d, _e, _f, _g;
+      const menu = document.getElementById("pQualityMenu");
+      menu.innerHTML = "";
+      const active = (_b = (_a = ctx2.current) == null ? void 0 : _a.urls) == null ? void 0 : _b.find((source) => source.url === ctx2.current.activeUrl);
+      const hls = ctx2.engine.hls;
+      const level = (_c = hls == null ? void 0 : hls.levels) == null ? void 0 : _c[hls.currentLevel];
+      const now = (level == null ? void 0 : level.height) ? level.height + "p" : active ? [sourceRowParts(active).resolution, sourceRowParts(active).language].filter(Boolean).join(" \xB7 ") || active.name : "";
+      menu.appendChild(menuHead("Calidad", now ? "Ahora: " + now : ""));
+      menu.appendChild(menuSection("Modo"));
+      for (const [mode, label, title, detail, chips] of [
+        ["auto", "Auto \xB7 adaptar si falla", "Auto", "Cambia sola si una fuente falla", []],
+        ["fixed4k", "4K fijo \xB7 sin bajar de resoluci\xF3n", "4K fijo", "No baja de resoluci\xF3n; te avisa si no puede", ["4K"]]
+      ]) {
+        menu.appendChild(menuRow(label, { title, detail, chips, selected: ((_d = ctx2.current) == null ? void 0 : _d.playbackMode) === mode, onClick: () => {
+          menu.classList.add("hidden");
+          ctx2.engine.setMode(mode);
+        } }));
+      }
+      if (((_e = hls == null ? void 0 : hls.levels) == null ? void 0 : _e.length) > 1) {
+        const engine = hls;
+        menu.appendChild(menuSection("Resoluciones \xB7 " + engine.levels.length, "Si eliges una, se queda fija en este video."));
+        engine.levels.forEach((lvl, index) => {
+          const title = `${lvl.height || "?"}p`;
+          const detail = lvl.bitrate ? Math.round(lvl.bitrate / 1e3) + " kbps" : "";
+          menu.appendChild(menuRow(detail ? title + " \xB7 " + detail : title, {
+            title,
+            detail,
+            chips: engine.currentLevel === index ? [{ text: "Actual", current: true }] : [],
+            selected: ctx2.current.playbackMode === "manual" && engine.manualLevel === index,
+            onClick: () => {
+              if (ctx2.closed || ctx2.engine.hls !== engine) return;
+              ctx2.current.playbackMode = "manual";
+              ctx2.current.lockedSource = ctx2.current.activeUrl;
+              ctx2.current.lockedLevel = { height: lvl.height, bitrate: lvl.bitrate };
+              if (engine.manualLevel !== index) engine.nextLevel = index;
+              menu.classList.add("hidden");
+            }
+          }));
+        });
+      } else if ((_g = (_f = ctx2.current) == null ? void 0 : _f.urls) == null ? void 0 : _g.length) {
+        const sources = listMenuSources(ctx2.current.urls);
+        menu.appendChild(menuSection("Fuentes \xB7 " + sources.length, "Si eliges una, se usa solo esa fuente."));
+        sources.forEach((source) => {
+          const parts = sourceRowParts(source);
+          const playing = source.url === ctx2.current.activeUrl;
+          menu.appendChild(menuRow(source.name || "Fuente", {
+            title: parts.title,
+            detail: parts.detail,
+            chips: [...parts.chips, ...playing ? [{ text: "Actual", current: true }] : []],
+            selected: ctx2.current.playbackMode === "manual" && playing,
+            onClick: () => {
+              ctx2.current.playbackMode = "manual";
+              ctx2.current.lockedSource = source.url;
+              ctx2.current.lockedLevel = null;
+              ctx2.current.tried = /* @__PURE__ */ new Set();
+              ctx2.engine.clearNoDataTimer();
+              menu.classList.add("hidden");
+              if (ctx2.current.activeUrl !== source.url) ctx2.engine.playUrl(source.url, ctx2.engine.capture());
+            }
+          }));
+        });
+      }
+      if (document.getElementById("pInfo")) {
+        const footer = document.createElement("button");
+        footer.type = "button";
+        footer.className = "menu-foot";
+        footer.textContent = "Diagn\xF3stico de reproducci\xF3n";
+        footer.onclick = () => {
+          menu.classList.add("hidden");
+          ctx2.dialogs.showDiagnostics();
+        };
+        menu.appendChild(footer);
+      }
+    }
+    function renderTimeline(t, d) {
+      var _a, _b, _c, _d;
+      const played = fmtTime(t), total = fmtTime(d);
+      const time = document.getElementById("pTime");
+      const text = `${played} / ${total}`;
+      if (time.textContent !== text) time.textContent = text;
+      const left = (d - t) / (ctx2.video.playbackRate || 1);
+      const endMinute = d > 60 && Number.isFinite(left) && left >= 0 ? Math.floor((Date.now() + left * 1e3) / 6e4) : null;
+      if (ctx2.current.endMinute !== endMinute) {
+        ctx2.current.endMinute = endMinute;
+        const ends = document.getElementById("pEnds");
+        if (ends) {
+          const end = endMinute === null ? null : new Date(endMinute * 6e4);
+          ends.textContent = end ? `Termina a las ${String(end.getHours()).padStart(2, "0")}:${String(end.getMinutes()).padStart(2, "0")}` : "";
+        }
+      }
+      const percent = d > 0 && Number.isFinite(t) ? Math.max(0, Math.min(100, t / d * 100)) : 0;
+      const seek = document.getElementById("pSeek");
+      const value = String(Math.round(percent)), label = `${played} de ${total}`;
+      if (((_a = seek.getAttribute) == null ? void 0 : _a.call(seek, "aria-valuenow")) !== value) (_b = seek.setAttribute) == null ? void 0 : _b.call(seek, "aria-valuenow", value);
+      if (((_c = seek.getAttribute) == null ? void 0 : _c.call(seek, "aria-valuetext")) !== label) (_d = seek.setAttribute) == null ? void 0 : _d.call(seek, "aria-valuetext", label);
+      document.getElementById("pSeekFill").style.width = percent + "%";
+      document.getElementById("pSeekThumb").style.left = percent + "%";
+    }
+    function setPlayIcon() {
+      const paused = ctx2.engine.isPaused();
+      document.getElementById("pPlayPause").innerHTML = `<svg class="icon"><use href="#i-${paused ? "play" : "pause"}"/></svg>`;
+      document.getElementById("pPlayPause").setAttribute("aria-label", paused ? "Reproducir" : "Pausar");
+    }
+    function showUi() {
+      if (ctx2.closed || ctx2.subtitles.styleEditorOpen) return;
+      ctx2.dialogs.syncNextButton();
+      ctx2.ui.classList.remove("hide-ui");
+      document.getElementById("playerLayer").classList.remove("ui-idle");
+      scheduleHide();
+    }
+    function scheduleHide() {
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => {
+        var _a, _b, _c, _d, _e, _f;
+        if (ctx2.closed) return;
+        if (loadingVisible()) {
+          hideDeferred = true;
+          return;
+        }
+        const tv = (_b = (_a = document.body) == null ? void 0 : _a.classList) == null ? void 0 : _b.contains("platform-tv");
+        const busy = tv ? !document.getElementById("pDialog").classList.contains("hidden") || ctx2.subtitles.styleEditorOpen : ((_d = (_c = ctx2.ui).matches) == null ? void 0 : _d.call(_c, ":hover")) || ((_f = (_e = ctx2.ui).matches) == null ? void 0 : _f.call(_e, ":focus-within"));
+        if (!seekGesture && !busy && !ctx2.cast.state.connected && !ctx2.video.paused && MENU_IDS.every((id) => document.getElementById(id).classList.contains("hidden"))) {
+          ctx2.ui.classList.add("hide-ui");
+          document.getElementById("playerLayer").classList.add("ui-idle");
+        }
+      }, 2600);
+    }
+    function wireControls() {
+      const $ = (id) => document.getElementById(id);
+      $("pBack").onclick = () => ctx2.engine.close();
+      $("pPlayPause").onclick = ctx2.engine.togglePlay;
+      $("pBack10").onclick = () => ctx2.engine.seekBy(-10);
+      $("pFwd10").onclick = () => ctx2.engine.seekBy(10);
+      $("pMute").onclick = () => {
+        if (ctx2.cast.state.connected) {
+          ctx2.cast.command("mute", !ctx2.cast.state.muted);
+          return;
+        }
+        ctx2.video.muted = !ctx2.video.muted;
+        $("pMute").innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-' + (ctx2.video.muted ? "muted" : "audio") + '"/></svg>';
+        $("pMute").setAttribute("aria-label", ctx2.video.muted ? "Activar sonido" : "Silenciar");
+      };
+      $("pVolume").oninput = (e) => {
+        e.target.style.setProperty("--vol", e.target.value + "%");
+        const value = e.target.value / 100;
+        if (ctx2.cast.state.connected) {
+          ctx2.cast.command("volume", value);
+          return;
+        }
+        ctx2.video.volume = value;
+        ctx2.video.muted = false;
+        $("pMute").innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-' + (ctx2.video.volume ? "audio" : "muted") + '"/></svg>';
+        $("pMute").setAttribute("aria-label", ctx2.video.volume ? "Silenciar" : "Activar sonido");
+      };
+      $("pFull").onclick = () => {
+        MENU_IDS.forEach((id) => $(id).classList.add("hidden"));
+        Platform.toggleFullscreen();
+      };
+      $("pPip").onclick = async () => {
+        try {
+          if (document.pictureInPictureElement) await document.exitPictureInPicture();
+          else await ctx2.video.requestPictureInPicture();
+        } catch {
+          toast("PiP no disponible");
+        }
+      };
+      ctx2.video.addEventListener("enterpictureinpicture", () => $("pPip").classList.add("active"));
+      ctx2.video.addEventListener("leavepictureinpicture", () => {
+        $("pPip").classList.remove("active");
+        showUi();
+      });
+      $("pSubtitleFile").onclick = ctx2.subtitles.loadSubtitleFile;
+      $("pSpeed").onclick = () => toggleMenu("pSpeedMenu", buildSpeedMenu);
+      if ($("pInfo")) $("pInfo").onclick = ctx2.dialogs.showDiagnostics;
+      $("pQuality").onclick = () => toggleMenu("pQualityMenu", buildQualityMenu);
+      $("pTracks").onclick = () => {
+        toggleMenu("pTracksMenu", ctx2.subtitles.buildTracksMenu);
+        if (!$("pTracksMenu").classList.contains("hidden")) ctx2.subtitles.prepareProviderSubtitles();
+      };
+      $("pAudio").onclick = () => toggleMenu("pAudioMenu", ctx2.audio.buildAudioMenu);
+      $("pCast").onclick = () => {
+        if (Platform.isIos && typeof ctx2.video.webkitShowPlaybackTargetPicker === "function") {
+          ctx2.video.webkitShowPlaybackTargetPicker();
+          return;
+        }
+        toggleMenu("pCastMenu", ctx2.cast.buildCastMenu);
+      };
+      $("castReturn").onclick = () => Platform.castStop();
+      $("pSkipIntro").onclick = ctx2.engine.skipIntro;
+      const seek = $("pSeek");
+      const previewSeek = (e) => {
+        const bounds = seek.getBoundingClientRect();
+        if (bounds.width > 0) seekGesture.target = Math.max(0, Math.min(1, (e.clientX - bounds.left) / bounds.width)) * ctx2.engine.duration();
+        ctx2.engine.onTimeUpdate();
+      };
+      const endSeek = (commit = false) => {
+        var _a;
+        const gesture = seekGesture;
+        if (!gesture) return;
+        seekGesture = null;
+        seek.classList.remove("scrubbing");
+        if ((_a = seek.hasPointerCapture) == null ? void 0 : _a.call(seek, gesture.id)) seek.releasePointerCapture(gesture.id);
+        if (commit && !ctx2.closed && gesture.generation === ctx2.sourceGeneration) ctx2.engine.seekTo(gesture.target);
+        ctx2.engine.onTimeUpdate();
+        showUi();
+      };
+      seek.addEventListener("pointerdown", (e) => {
+        var _a, _b, _c;
+        if (e.button !== 0 || seekGesture || ctx2.closed || !(ctx2.engine.duration() > 0 && Number.isFinite(ctx2.engine.duration()))) return;
+        (_a = e.preventDefault) == null ? void 0 : _a.call(e);
+        seekGesture = { id: e.pointerId, target: ctx2.engine.position(), generation: ctx2.sourceGeneration };
+        seek.classList.add("scrubbing");
+        (_b = seek.focus) == null ? void 0 : _b.call(seek, { preventScroll: true });
+        (_c = seek.setPointerCapture) == null ? void 0 : _c.call(seek, e.pointerId);
+        previewSeek(e);
+        showUi();
+      });
+      seek.addEventListener("pointermove", (e) => {
+        if ((seekGesture == null ? void 0 : seekGesture.id) === e.pointerId) previewSeek(e);
+      });
+      seek.addEventListener("pointerup", (e) => {
+        if ((seekGesture == null ? void 0 : seekGesture.id) === e.pointerId) {
+          previewSeek(e);
+          endSeek(true);
+        }
+      });
+      seek.addEventListener("pointercancel", (e) => {
+        if (seekGesture && seekGesture.id === e.pointerId) endSeek();
+      });
+      seek.addEventListener("lostpointercapture", () => endSeek());
+      window.addEventListener("blur", () => endSeek());
+      seek.addEventListener("keydown", (e) => {
+        const delta = { ArrowLeft: -10, ArrowRight: 10, ArrowDown: -10, ArrowUp: 10, PageDown: -60, PageUp: 60 }[e.key];
+        if (delta !== void 0) {
+          e.preventDefault();
+          e.stopPropagation();
+          ctx2.engine.seekBy(delta);
+        } else if (["Home", "End"].includes(e.key)) {
+          e.preventDefault();
+          e.stopPropagation();
+          ctx2.engine.seekTo(e.key === "Home" ? 0 : ctx2.engine.duration() || 0);
+        }
+        showUi();
+      });
+      const burbuja = document.createElement("div");
+      burbuja.className = "p-seek-bubble";
+      document.getElementById("pSeekWrap").appendChild(burbuja);
+      const wrapSeek = document.getElementById("pSeekWrap");
+      seek.addEventListener("mouseleave", () => burbuja.classList.remove("on"));
+      seek.addEventListener("mousemove", (e) => {
+        const r = seek.getBoundingClientRect();
+        const t = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (ctx2.engine.duration() || 0);
+        seek.title = fmtTime(t);
+        const rr = wrapSeek.getBoundingClientRect();
+        burbuja.textContent = fmtTime(t);
+        burbuja.style.left = Math.min(Math.max(e.clientX - rr.left, 36), rr.width - 36) + "px";
+        burbuja.classList.add("on");
+      });
+      document.addEventListener("keydown", async (e) => {
+        var _a;
+        const layerVisible = !document.getElementById("playerLayer").classList.contains("hidden");
+        if (!layerVisible) return;
+        const dialog = $("pDialog");
+        if (!dialog.classList.contains("hidden")) {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            (_a = e.stopImmediatePropagation) == null ? void 0 : _a.call(e);
+            if (dialog.querySelector("#pdValues")) ctx2.dialogs.closeDiagnostics();
+            else {
+              dialog.classList.add("hidden");
+              ctx2.engine.close();
+            }
+          } else if (e.key === "Tab") {
+            const buttons = Array.from(dialog.querySelectorAll("button,input,select")).filter((b) => !b.disabled);
+            const first = buttons[0], last = buttons[buttons.length - 1];
+            if (e.shiftKey && document.activeElement === first) {
+              e.preventDefault();
+              last == null ? void 0 : last.focus();
+            } else if (!e.shiftKey && document.activeElement === last) {
+              e.preventDefault();
+              first == null ? void 0 : first.focus();
+            }
+          }
+          return;
+        }
+        if (e.key === "i" || e.key === "I") {
+          if (!document.getElementById("pSkipIntro").classList.contains("hidden")) {
+            e.preventDefault();
+            ctx2.engine.skipIntro();
+            return;
+          }
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          const openMenus = MENU_IDS.filter((id) => !$(id).classList.contains("hidden"));
+          if (openMenus.length) {
+            openMenus.forEach((id) => $(id).classList.add("hidden"));
+            return;
+          }
+          if (document.fullscreenElement) await document.exitFullscreen();
+          else if (!await Platform.exitFullscreen()) ctx2.engine.close();
+          return;
+        }
+        if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+        if (e.target.tagName === "BUTTON" && [" ", "Enter"].includes(e.key)) return;
+        switch (e.key) {
+          case " ":
+            e.preventDefault();
+            ctx2.engine.togglePlay();
+            break;
+          case "ArrowLeft":
+            ctx2.engine.seekBy(-10);
+            break;
+          case "ArrowRight":
+            ctx2.engine.seekBy(10);
+            break;
+          case "ArrowUp":
+            ctx2.video.volume = Math.min(1, ctx2.video.volume + 0.05);
+            $("pVolume").value = ctx2.video.volume * 100;
+            $("pVolume").style.setProperty("--vol", ctx2.video.volume * 100 + "%");
+            break;
+          case "ArrowDown":
+            ctx2.video.volume = Math.max(0, ctx2.video.volume - 0.05);
+            $("pVolume").value = ctx2.video.volume * 100;
+            $("pVolume").style.setProperty("--vol", ctx2.video.volume * 100 + "%");
+            break;
+          case "f":
+          case "F":
+            Platform.toggleFullscreen();
+            break;
+          case "m":
+          case "M":
+            $("pMute").click();
+            break;
+          default:
+            if (e.key >= "0" && e.key <= "9" && ctx2.engine.duration()) {
+              ctx2.engine.seekTo(parseInt(e.key, 10) / 10 * ctx2.engine.duration());
+            }
+        }
+        showUi();
+      });
+    }
+    return {
+      get seekGesture() {
+        return seekGesture;
+      },
+      set seekGesture(value) {
+        seekGesture = value;
+      },
+      set hideDeferred(value) {
+        hideDeferred = value;
+      },
+      clearHideTimer() {
+        clearTimeout(hideTimer);
+      },
+      hideAllMenus() {
+        MENU_IDS.forEach((id) => document.getElementById(id).classList.add("hidden"));
+      },
+      setLoading,
+      setStage,
+      toggleMenu,
+      buildSpeedMenu,
+      buildQualityMenu,
+      renderTimeline,
+      setPlayIcon,
+      showUi,
+      scheduleHide,
+      wireControls
+    };
+  }
+
+  // packages/player/src/engine.js
+  var DIRECT_HD_WAIT_MS = 7e3;
+  function createPlaybackEngine(ctx2) {
+    let hls = null;
+    let mkv = null;
+    let peerSession = null;
+    let reconnect = null;
+    let bandwidthEstimate = 0;
+    let startupTimer = null;
+    let noDataTimer = null;
+    let waitingTimer = null;
+    let compatSeekTimer = null;
+    let fixedTimer = null;
+    let measurementAbort = null;
+    let lastSeekAt = 0;
+    let openingToken = 0;
+    let pendingOpenKey = null;
+    let saveTimer = null;
+    const playbackErrors = [];
+    const lookupIntro = NebulaCore.createIntroLookup(async (url, headers) => {
+      const result = await Platform.netFetch(url, { headers: headers || {} });
+      if (!result.ok) throw Error("Metadata unavailable");
+      return JSON.parse(result.text);
+    }, () => String(Store.settings.tmdbToken || "").trim() || String(globalThis.NEBULA_TMDB_DEFAULT || "").trim());
+    function position() {
+      var _a, _b, _c;
+      if ((_a = ctx2.current) == null ? void 0 : _a.castEnd) return ctx2.current.castEnd.duration;
+      return ctx2.cast.state.connected ? ctx2.cast.state.currentTime || 0 : (((_c = (_b = ctx2.current) == null ? void 0 : _b.compatibility) == null ? void 0 : _c.start) || 0) + ctx2.video.currentTime;
+    }
+    function duration() {
+      var _a, _b, _c;
+      if ((_a = ctx2.current) == null ? void 0 : _a.castEnd) return ctx2.current.castEnd.duration;
+      return ctx2.cast.state.connected && ctx2.cast.state.duration || ((_c = (_b = ctx2.current) == null ? void 0 : _b.compatibility) == null ? void 0 : _c.info.duration) || ctx2.video.duration;
+    }
+    function loadIntroMarkers() {
+      if (!ctx2.current || ctx2.current.type !== "tv" || ctx2.current.introLookupPending || ctx2.current.introLookupDone || !(duration() > 30)) return;
+      if (ctx2.current.introLookupNextAt && Date.now() < ctx2.current.introLookupNextAt) return;
+      const owner = ctx2.current, generation = ctx2.sourceGeneration;
+      ctx2.current.introLookupPending = true;
+      ctx2.current.introLookupAttempts = (ctx2.current.introLookupAttempts || 0) + 1;
+      lookupIntro({
+        tmdbId: Number(ctx2.current.tmdbId) || (/^\d+$/.test(String(ctx2.current.id)) ? Number(ctx2.current.id) : 0),
+        imdbId: ctx2.current.imdbId,
+        malId: ctx2.current.malId,
+        anime: !!ctx2.current.isAnime,
+        season: Number(ctx2.current.season),
+        episode: Number(ctx2.current.episode)
+      }, duration()).then((result) => {
+        if (ctx2.closed || ctx2.current !== owner || generation !== ctx2.sourceGeneration) return;
+        if (result.state === "unavailable" && ctx2.current.introLookupAttempts < 2) {
+          ctx2.current.introLookupNextAt = Date.now() + 1e4;
+          return;
+        }
+        ctx2.current.remoteIntro = result.intro;
+        ctx2.current.remoteRecap = result.recap || null;
+        ctx2.current.remoteOutro = result.outro;
+        ctx2.current.introLookupDone = true;
+      }).catch(() => {
+        if (ctx2.current === owner && ctx2.current.introLookupAttempts < 2) ctx2.current.introLookupNextAt = Date.now() + 1e4;
+      }).finally(() => {
+        if (ctx2.current === owner) ctx2.current.introLookupPending = false;
+      });
+    }
+    function activeIntroMarker() {
+      if (!ctx2.current || ctx2.current.type !== "tv") return null;
+      const t = position(), d = duration();
+      const intro = NebulaCore.introRange(Store.getSkip(ctx2.current.type, ctx2.current.id, ctx2.current.season, ctx2.current.episode)) || ctx2.current.chapterIntro || ctx2.current.remoteIntro;
+      if (!ctx2.current.introDismissed && NebulaCore.introActive(intro, t, d)) return intro;
+      const recap = ctx2.current.remoteRecap;
+      if (!ctx2.current.recapDismissed && recap && recap.end <= d + 0.5 && t >= recap.start && t < recap.end) return recap;
+      const outro = ctx2.current.remoteOutro;
+      if (!ctx2.current.outroDismissed && outro && outro.end <= d + 0.5 && t >= outro.start && t < outro.end) return outro;
+      return null;
+    }
+    function skipIntro() {
+      var _a, _b;
+      const marker = activeIntroMarker();
+      if (!marker) return;
+      if (marker === ctx2.current.remoteOutro) ctx2.current.outroDismissed = true;
+      else if (marker === ctx2.current.remoteRecap) ctx2.current.recapDismissed = true;
+      else ctx2.current.introDismissed = true;
+      seekTo(Math.min(marker.end, duration() - 0.5));
+      document.getElementById("pSkipIntro").classList.add("hidden");
+      (_b = (_a = document.getElementById("pPlayPause")).focus) == null ? void 0 : _b.call(_a);
+    }
+    function autoLimit() {
+      return ctx2.current.playbackMode === "auto" && !ctx2.current.sourcePicked ? ctx2.current.autoHeightLimit : null;
+    }
+    function preferPanelSources() {
+      const limit = autoLimit();
+      if (!limit) return ctx2.current.urls;
+      const fit = ctx2.current.urls.filter((s) => compatibleSource(s) && !ctx2.current.tried.has(s.url) && NebulaCore.sourceHeight(s) <= limit);
+      return fit.length ? fit : ctx2.current.urls;
+    }
+    function chooseSource(lower = false) {
+      return NebulaCore.selectPlaybackSource(preferPanelSources(), ctx2.current.playbackMode, {
+        excluded: [...ctx2.current.tried || []],
+        currentHeight: NebulaCore.sourceHeight(ctx2.current.urls.find((s) => s.url === ctx2.current.activeUrl) || {}),
+        lower,
+        compatible: compatibleSource
+      });
+    }
+    function capHlsForPanel() {
+      const limit = autoLimit();
+      if (!limit) return;
+      const levels = hls.levels;
+      const firstTooLarge = levels.findIndex((l) => l.height > limit || l.width > 1920);
+      if (firstTooLarge > 0) {
+        hls.capLevelToPlayerSize = false;
+        hls.autoLevelCapping = firstTooLarge - 1;
+        if (hls.startLevel >= firstTooLarge) hls.startLevel = firstTooLarge - 1;
+      }
+    }
+    const isMovie4k = () => {
+      var _a;
+      return ((_a = ctx2.current) == null ? void 0 : _a.type) === "movie" && !ctx2.current.episode && ctx2.current.kind !== "local" && ctx2.current.kind !== "trailer";
+    };
+    const auto4k = () => isMovie4k() && !autoLimit() && Platform.compare4k && ctx2.current.playbackMode !== "manual" && !ctx2.current.sourcePicked;
+    async function best4k() {
+      if (!auto4k()) return null;
+      const owner = ctx2.current;
+      const choices = ctx2.current.urls.filter((s) => s.url && !s.yearMismatch && !ctx2.current.tried.has(s.url) && NebulaCore.sourceHeight(s) === 2160);
+      const direct = choices.find((s) => !isTorrent(s));
+      if (direct) return direct;
+      if (ctx2.current.measured) {
+        const hd = ctx2.current.playbackMode === "auto" && ctx2.current.urls.find((s) => s.url && !s.yearMismatch && !isTorrent(s) && NebulaCore.sourceHeight(s) === 1080 && !ctx2.current.tried.has(s.url));
+        return hd || ctx2.current.measured.find((s) => !ctx2.current.tried.has(s.url));
+      }
+      const yts = choices.find((s) => s.movieYts4k || /\bYTS\b/i.test(s.name));
+      if (yts && !ctx2.current.ytsAttempted) {
+        ctx2.current.ytsAttempted = true;
+        return yts;
+      }
+      if (choices.length < 2) return choices[0];
+      const rows = choices.slice(0, 500).map((s) => {
+        const size = /(\d+(?:[.,]\d+)?)\s*(TB|GB|MB)/i.exec(s.size || "");
+        const bytes = size ? Number(size[1].replace(",", ".")) * { TB: 1024 ** 4, GB: 1024 ** 3, MB: 1024 ** 2 }[size[2].toUpperCase()] : 0;
+        return { url: s.url, bytes, seeders: Math.max(0, Number(s.seeders) || 0) };
+      });
+      const gen = ++ctx2.sourceGeneration;
+      destroyStream();
+      ctx2.controls.setStage("Buscando la mejor calidad\u2026", true);
+      ctx2.controls.setLoading(true);
+      await Promise.allSettled([Platform.nativeStop(), Platform.releaseVideo()]);
+      if (ctx2.closed || owner !== ctx2.current || gen !== ctx2.sourceGeneration) return null;
+      const seconds = Math.min(36e3, Math.max(60, Math.round(Number(owner.runtimeMinutes) || 100) * 60));
+      const order = await Platform.compare4k(rows, seconds).catch(() => []);
+      if (ctx2.closed || owner !== ctx2.current || gen !== ctx2.sourceGeneration) return null;
+      owner.measured = order.map((i) => choices[i]).filter(Boolean);
+      return owner.measured[0] || choices[0];
+    }
+    function fixedHlsLevel() {
+      var _a;
+      return ((_a = hls.levels.map((level, index) => ({ level, index })).filter(({ level }) => level.height >= 2100 || level.width >= 3800).sort((a, b) => a.level.bitrate - b.level.bitrate)[0]) == null ? void 0 : _a.index) ?? -1;
+    }
+    function checkFixedResolution() {
+      var _a;
+      clearTimeout(fixedTimer);
+      if (ctx2.closed || ((_a = ctx2.current) == null ? void 0 : _a.playbackMode) !== "fixed4k") return;
+      const owner = ctx2.current;
+      fixedTimer = setTimeout(() => {
+        if (!ctx2.closed && ctx2.current === owner && ctx2.current.playbackMode === "fixed4k" && ctx2.video.videoWidth > 0 && ctx2.video.videoWidth < 3800 && ctx2.video.videoHeight < 2100) {
+          handleSourceError(Error("La fuente no entrega 4K"));
+        }
+      }, 6e3);
+    }
+    async function setMode(mode) {
+      var _a, _b;
+      if (ctx2.closed || !ctx2.current) return;
+      clearTimeout(fixedTimer);
+      ctx2.current.sourcePicked = false;
+      ctx2.current.lockedSource = null;
+      ctx2.current.lockedLevel = null;
+      ctx2.current.measured = null;
+      ctx2.current.ytsAttempted = false;
+      ctx2.current.playbackMode = mode;
+      (_a = Store.setSetting) == null ? void 0 : _a.call(Store, "playbackMode", mode);
+      ctx2.current.tried = /* @__PURE__ */ new Set();
+      const activeSource = (_b = ctx2.current.urls) == null ? void 0 : _b.find((s) => s.url === ctx2.current.activeUrl);
+      if (hls && activeSource && hls.levels.length) {
+        if (mode === "auto") {
+          hls.capLevelToPlayerSize = true;
+          capHlsForPanel();
+          if (!hls.autoLevelEnabled) hls.nextLevel = -1;
+          return;
+        }
+        const index = fixedHlsLevel();
+        if (index >= 0) {
+          hls.nextLevel = index;
+          return;
+        }
+        ctx2.current.tried.add(activeSource.url);
+      }
+      const restore = capture(), owner = ctx2.current;
+      const pending = auto4k() ? best4k() : null, gen = ctx2.sourceGeneration;
+      const best = pending ? await pending : null;
+      if (ctx2.closed || owner !== ctx2.current || gen !== ctx2.sourceGeneration || ctx2.current.playbackMode !== mode) return;
+      if (activeSource && preferPanelSources().includes(activeSource) && !ctx2.current.tried.has(activeSource.url) && ctx2.video.src && (!best || best.url === activeSource.url) && (mode !== "fixed4k" || [0, 2160].includes(NebulaCore.sourceHeight(activeSource)))) {
+        if (mode === "fixed4k") checkFixedResolution();
+        return;
+      }
+      const next = best || chooseSource();
+      if (!next) {
+        ctx2.dialogs.showSourceDialog();
+        return;
+      }
+      playUrl(next.url, restore);
+    }
+    function capture() {
+      var _a, _b, _c, _d, _e, _f;
+      const target = (_a = ctx2.current) == null ? void 0 : _a.compatSeekTarget;
+      const point = (target == null ? void 0 : target.generation) === ctx2.sourceGeneration ? target.position : ((_c = (_b = ctx2.current) == null ? void 0 : _b.pending) == null ? void 0 : _c.position) ?? position();
+      return NebulaCore.snapshot(((_d = ctx2.current) == null ? void 0 : _d.castEnd) ? 0 : point, ctx2.playback.intent.paused, ((_f = (_e = ctx2.current) == null ? void 0 : _e.pending) == null ? void 0 : _f.rate) ?? ctx2.video.playbackRate);
+    }
+    function preparingAudio() {
+      var _a, _b;
+      return ((_b = (_a = ctx2.current) == null ? void 0 : _a.pending) == null ? void 0 : _b.generation) === ctx2.sourceGeneration && ctx2.current.pending.preparingAudio !== void 0;
+    }
+    function shouldPlay() {
+      return !ctx2.closed && !ctx2.current.resumeChoice && !ctx2.playback.intent.paused && !ctx2.cast.state.connected && !ctx2.current.castPending;
+    }
+    function setState(next) {
+      ctx2.playback.set(next);
+      document.getElementById("playerLayer").dataset.state = ctx2.playback.state;
+    }
+    function applyPending() {
+      var _a;
+      if (ctx2.closed || !ctx2.current || !ctx2.video.readyState || preparingAudio() || ctx2.cast.state.connected || ctx2.current.castPending) return;
+      const pending = ctx2.current.pending;
+      if (pending && pending.generation === ctx2.sourceGeneration) {
+        ctx2.current.pending = null;
+        const target = Math.max(0, pending.position - (((_a = ctx2.current.compatibility) == null ? void 0 : _a.start) || 0));
+        if (Math.abs(ctx2.video.currentTime - target) > 0.1) ctx2.video.currentTime = target;
+        ctx2.video.playbackRate = pending.rate;
+      }
+      if (shouldPlay()) ctx2.video.play().catch(() => {
+      });
+      else {
+        ctx2.video.pause();
+        clearTimeout(startupTimer);
+        ctx2.controls.setLoading(false);
+        setState("paused");
+      }
+    }
+    function cancelReconnect() {
+      clearTimeout(reconnect == null ? void 0 : reconnect.timer);
+      reconnect = null;
+    }
+    function resumeConnection() {
+      if (!reconnect) return;
+      const { owner, generation, restore } = reconnect;
+      cancelReconnect();
+      if (!ctx2.closed && ctx2.current === owner && generation === ctx2.sourceGeneration && !ctx2.cast.state.connected && !ctx2.current.castPending) {
+        playUrl(owner.activeUrl, restore);
+      }
+    }
+    function waitForConnection(restore) {
+      var _a;
+      if (ctx2.current.kind === "local" || ((_a = window.navigator) == null ? void 0 : _a.onLine) !== false) return false;
+      const wait = { owner: ctx2.current, generation: ++ctx2.sourceGeneration, restore };
+      reconnect = wait;
+      ctx2.current.pending = { ...restore, generation: ctx2.sourceGeneration };
+      destroyStream();
+      Platform.nativeStop();
+      Platform.releaseVideo().catch(() => {
+      });
+      ctx2.controls.setStage("Reconectando\u2026", true);
+      ctx2.controls.setLoading(true);
+      setState("loading");
+      wait.timer = setTimeout(() => {
+        if (reconnect !== wait) return;
+        cancelReconnect();
+        if (!ctx2.closed && ctx2.current === wait.owner && ctx2.sourceGeneration === wait.generation) ctx2.dialogs.showSourceDialog();
+      }, 3e4);
+      return true;
+    }
+    function clearNoDataTimer() {
+      clearTimeout(noDataTimer);
+      noDataTimer = null;
+    }
+    function clearWaitingIndicator() {
+      clearTimeout(waitingTimer);
+      waitingTimer = null;
+    }
+    function clearPlaybackTimers() {
+      clearNoDataTimer();
+      clearTimeout(startupTimer);
+      clearWaitingIndicator();
+      clearTimeout(compatSeekTimer);
+      compatSeekTimer = null;
+    }
+    function scheduleWaitingIndicator(delayMs = 650) {
+      clearWaitingIndicator();
+      const generation = ctx2.sourceGeneration;
+      waitingTimer = setTimeout(() => {
+        waitingTimer = null;
+        if (ctx2.closed || generation !== ctx2.sourceGeneration || ctx2.cast.state.connected || ctx2.playback.intent.paused) return;
+        if (!document.getElementById("playerLayer").classList.contains("starting")) ctx2.controls.setStage("Cargando video\u2026", false);
+        ctx2.controls.setLoading(true);
+        setState("loading");
+      }, delayMs);
+    }
+    function watchingLocally(generation) {
+      return generation === ctx2.sourceGeneration && shouldPlay() && !ctx2.cast.state.connected && !ctx2.current.castPending && !reconnect;
+    }
+    function directHdBackup() {
+      const url = ctx2.current.playbackUrl;
+      if (!/^https?:\/\//i.test(url) || /\.(m3u8|mpd)($|[?#])/i.test(url) || hls || ctx2.current.compatibility || ctx2.current.playbackMode !== "auto" || ctx2.current.sourcePicked || ctx2.current.lockedSource || ctx2.current.kind === "local" || ctx2.current.kind === "trailer") return null;
+      const active = ctx2.current.urls.find((source) => source.url === ctx2.current.activeUrl);
+      if (!active || isTorrent(active)) return null;
+      const height = NebulaCore.sourceHeight(active);
+      if (![720, 1080].includes(height)) return null;
+      return NebulaCore.selectPlaybackSource(ctx2.current.urls, "auto", {
+        compatible: (source) => compatibleSource(source) && source.url !== active.url && !isTorrent(source) && !ctx2.current.tried.has(source.url) && NebulaCore.sourceHeight(source) <= height
+      });
+    }
+    function watchInterruption() {
+      if (!ctx2.current.hasPlayed || noDataTimer !== null || ctx2.current.pending || ctx2.video.seeking || ctx2.video.paused || ctx2.video.ended || ctx2.video.readyState >= 3 || ctx2.controls.seekGesture || Date.now() - lastSeekAt < 1200) return;
+      const backup = directHdBackup();
+      if (!backup) return;
+      const generation = ctx2.sourceGeneration, before = position();
+      noDataTimer = setTimeout(() => {
+        var _a;
+        noDataTimer = null;
+        if (!watchingLocally(generation) || ctx2.video.seeking || ctx2.video.paused || ctx2.video.ended || ctx2.video.readyState >= 3 || ctx2.controls.seekGesture || Math.abs(position() - before) > 0.25 || ((_a = directHdBackup()) == null ? void 0 : _a.url) !== backup.url) return;
+        handleSourceError(Error("network sin avance"), { backup });
+      }, DIRECT_HD_WAIT_MS);
+    }
+    function watchStartup() {
+      const generation = ctx2.sourceGeneration;
+      if (!watchingLocally(generation) || !ctx2.current.playbackUrl || !ctx2.current.pending) return;
+      clearTimeout(startupTimer);
+      clearNoDataTimer();
+      startupTimer = setTimeout(() => {
+        if (!watchingLocally(generation)) return;
+        if (ctx2.current.compatibility && !auto4k()) ctx2.dialogs.showSourceDialog();
+        else handleSourceError(Error("timeout de arranque"));
+      }, ctx2.current.compatibility ? 6e4 : 3e4);
+      if (ctx2.current.dataReceived) return;
+      const backup = directHdBackup();
+      if (!backup) return;
+      noDataTimer = setTimeout(() => {
+        var _a, _b, _c;
+        noDataTimer = null;
+        if (!watchingLocally(generation) || ctx2.current.compatibility || ctx2.video.readyState || ((_a = ctx2.video.buffered) == null ? void 0 : _a.length) || ((_b = window.navigator) == null ? void 0 : _b.onLine) === false || ((_c = directHdBackup()) == null ? void 0 : _c.url) !== backup.url) return;
+        handleSourceError(Error("network sin datos"), { backup });
+      }, DIRECT_HD_WAIT_MS);
+    }
+    function stopPeerSession() {
+      const previous = peerSession;
+      peerSession = null;
+      previous == null ? void 0 : previous.close();
+    }
+    function stopMkv() {
+      var _a;
+      if (!mkv) return;
+      clearTimeout(mkv.timer);
+      (_a = mkv.reader) == null ? void 0 : _a.close();
+      mkv = null;
+    }
+    function seekMkv(target, selectedAudio) {
+      var _a;
+      const peer = peerSession == null ? void 0 : peerSession.file;
+      if (!Platform.isTizen || !window.NebulaMkv || !window.MediaSource || hls) return false;
+      if (!peer && (!/^https:\/\//i.test(ctx2.current.playbackUrl) || !Number.isFinite(ctx2.video.duration || (mkv == null ? void 0 : mkv.duration)))) return false;
+      const generation = ctx2.sourceGeneration;
+      const dur = (mkv == null ? void 0 : mkv.duration) || (peer ? void 0 : ctx2.video.duration);
+      const tracks = (mkv == null ? void 0 : mkv.tracks) || PlaybackTracks.audio(ctx2.video, null);
+      const audioIndex = selectedAudio ?? (mkv == null ? void 0 : mkv.audioIndex) ?? Math.max(0, tracks.findIndex((t) => t.selected));
+      const subtitleLanguage = (_a = Array.from(ctx2.video.textTracks || []).find((t) => t.mode === "showing")) == null ? void 0 : _a.language;
+      const restore = capture();
+      const replaced = Boolean((mkv == null ? void 0 : mkv.attached) || (mkv == null ? void 0 : mkv.replaced));
+      const reader = mkv == null ? void 0 : mkv.reader;
+      clearTimeout(mkv == null ? void 0 : mkv.timer);
+      const job = mkv = { duration: dur, audioIndex, target, tracks, replaced, attached: false, reader };
+      const active = () => !ctx2.closed && generation === ctx2.sourceGeneration && mkv === job;
+      const failed = () => {
+        if (!active()) return;
+        stopMkv();
+        if (peer) {
+          stopPeerSession();
+          handleSourceError(Error("Fuente sin datos o formato incompatible"));
+          return;
+        }
+        ctx2.controls.setLoading(false);
+        toast("No se pudo cambiar de posici\xF3n en esta fuente.");
+        if (job.attached || job.replaced) playUrl(ctx2.current.activeUrl, restore);
+        else if (shouldPlay()) ctx2.video.play().catch(() => {
+        });
+      };
+      job.failed = failed;
+      ctx2.video.pause();
+      ctx2.controls.setStage(peer && !reader ? "Recibiendo v\xEDdeo\u2026" : "Buscando posici\xF3n\u2026");
+      ctx2.controls.setLoading(true);
+      job.timer = setTimeout(failed, peer ? 9e4 : 35e3);
+      const request = {
+        video: ctx2.video,
+        url: ctx2.current.playbackUrl,
+        time: target,
+        duration: dur,
+        audioIndex,
+        subtitleLanguage,
+        failed,
+        ...peer ? { ...peer, url: "https://media.invalid/video." + peer.format } : {},
+        attach(url, length, languages) {
+          if (!active()) return;
+          if (peer) {
+            job.duration = length;
+            job.tracks = languages.map((language, index) => ({ index, language, name: PlaybackTracks.language(language) || "Pista " + (index + 1) }));
+          }
+          job.attached = true;
+          ctx2.current.pending = { position: target, rate: restore.rate, paused: ctx2.playback.intent.paused, generation };
+          ctx2.video.src = url;
+          if (shouldPlay()) ctx2.video.play().catch(() => {
+          });
+        }
+      };
+      if (reader) reader.restart(request);
+      else job.reader = window.NebulaMkv.open(request);
+      return true;
+    }
+    function currentKindLabel() {
+      var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j;
+      if ((_a = ctx2.current) == null ? void 0 : _a.compatibility) {
+        const info = ctx2.current.compatibility.info;
+        const width = ctx2.video.videoWidth || Number((_c = (_b = info == null ? void 0 : info.video) == null ? void 0 : _b[0]) == null ? void 0 : _c.width) || 0;
+        const height = ctx2.video.videoHeight || Number((_e = (_d = info == null ? void 0 : info.video) == null ? void 0 : _d[0]) == null ? void 0 : _e.height) || 0;
+        if (!width || !height) return "Compatible";
+        return `Compatible \xB7 ${width >= 3800 ? "4K" : width + "\xD7" + height}`;
+      }
+      if (((_f = hls == null ? void 0 : hls.levels) == null ? void 0 : _f.length) > 1) {
+        const height = (_g = hls.levels[hls.currentLevel]) == null ? void 0 : _g.height;
+        return height ? `${height}p` : "Auto";
+      }
+      return ((_j = (_i = (_h = ctx2.current) == null ? void 0 : _h.urls) == null ? void 0 : _i.find((source) => source.url === ctx2.current.activeUrl)) == null ? void 0 : _j.name) || "Calidad";
+    }
+    function destroyHlsOnly() {
+      if (hls) {
+        try {
+          hls.destroy();
+        } catch {
+        }
+        hls = null;
+      }
+    }
+    function destroyStream() {
+      var _a;
+      stopMkv();
+      stopPeerSession();
+      ctx2.audio.notifyMetadataReady();
+      clearPlaybackTimers();
+      clearTimeout((_a = ctx2.current) == null ? void 0 : _a.hlsRetryTimer);
+      if (hls) {
+        if (hls.bandwidthEstimate > 0) bandwidthEstimate = hls.bandwidthEstimate;
+        try {
+          hls.destroy();
+        } catch {
+        }
+        hls = null;
+      }
+      ctx2.video.removeAttribute("src");
+      try {
+        ctx2.video.load();
+      } catch {
+      }
+      ctx2.subtitles.buildTracksMenu();
+    }
+    async function open2(opts) {
+      var _a;
+      const key = `${opts.type}:${opts.id}:${opts.season || 0}:${opts.episode || 0}`;
+      if (pendingOpenKey === key || !ctx2.closed && ((_a = ctx2.current) == null ? void 0 : _a.launchKey) === key && !opts.retry) return;
+      const token = ++openingToken, libraryRevision = Store.libraryRevision;
+      pendingOpenKey = key;
+      try {
+        if (opts.kind !== "trailer") {
+          if (typeof NebulaAccount === "undefined") return;
+          if (!NebulaAccount.hasAccess() && (!await NebulaAccount.ensureAccess() || !NebulaAccount.hasAccess())) return;
+        }
+        if (token !== openingToken || libraryRevision !== Store.libraryRevision) return;
+        await startOpening(opts, key, token, libraryRevision);
+      } finally {
+        if (token === openingToken) pendingOpenKey = null;
+      }
+    }
+    async function startOpening(opts, key, token, libraryRevision) {
+      var _a, _b, _c;
+      ctx2.subtitles.closeSubtitleStyleEditor();
+      cancelReconnect();
+      ctx2.sourceGeneration++;
+      ctx2.dialogs.clearTimers();
+      ctx2.dialogs.hideNextCard();
+      if (!ctx2.closed) savePosition(true);
+      ctx2.subtitles.destroyTracks();
+      Platform.releaseVideo().catch(() => {
+      });
+      if (ctx2.cast.state.connected || ((_a = ctx2.current) == null ? void 0 : _a.castPending)) {
+        if (ctx2.current) ctx2.current.leaving = true;
+        await Platform.castStop().catch(() => {
+        });
+      }
+      if (token !== openingToken || libraryRevision !== Store.libraryRevision) return;
+      ctx2.current = { season: 0, episode: 0, urls: [], ...opts, libraryRevision, tried: /* @__PURE__ */ new Set(), launchKey: key, introDismissed: false, playbackMode: NebulaCore.qualityMode(opts.playbackMode || Store.settings.playbackMode) };
+      ctx2.current.autoHeightLimit = ((_b = Platform.autoHeightLimit) == null ? void 0 : _b.call(Platform)) ?? null;
+      ctx2.playback.begin(NebulaCore.snapshot(0, false, Number(Store.settings.defaultSpeed) || 1));
+      saveTimer = 0;
+      ctx2.video.defaultPlaybackRate = Number(Store.settings.defaultSpeed) || 1;
+      ctx2.video.playbackRate = ctx2.video.defaultPlaybackRate;
+      document.getElementById("pSpeed").textContent = `${ctx2.video.playbackRate}x`;
+      ctx2.closed = false;
+      const layer = document.getElementById("playerLayer");
+      const art = String(ctx2.current.backdrop || ctx2.current.poster || "");
+      if (/^(?:https?:|file:|blob:|data:image\/)/i.test(art)) ctx2.video.poster = art;
+      else ctx2.video.removeAttribute("poster");
+      ctx2.controls.setStage("Buscando la fuente\u2026", true);
+      ctx2.controls.setLoading(true);
+      ctx2.controls.hideDeferred = false;
+      layer.classList.remove("hidden");
+      if (typeof App !== "undefined") (_c = App.hideLaunch) == null ? void 0 : _c.call(App);
+      const titleNode = document.getElementById("pTitle");
+      titleNode.textContent = ctx2.current.title || "";
+      const subtitle = document.getElementById("pSubtitle");
+      const hasEpisode = Number(ctx2.current.season) > 0 && Number(ctx2.current.episode) > 0;
+      if (subtitle) subtitle.textContent = hasEpisode ? `Temporada ${Number(ctx2.current.season)} \xB7 Episodio ${Number(ctx2.current.episode)}` : "";
+      const split = hasEpisode && typeof document.createElement === "function" ? /^(.*?)(\s+—\s+T\d+·E\d+.*)$/.exec(String(ctx2.current.title || "")) : null;
+      if (split && typeof titleNode.append === "function") {
+        const base = document.createElement("span"), suffix = document.createElement("span");
+        base.textContent = split[1];
+        suffix.className = "p-title-ep";
+        suffix.textContent = split[2];
+        titleNode.textContent = "";
+        titleNode.append(base, suffix);
+      }
+      destroyStream();
+      ctx2.controls.showUi();
+      const saved = ctx2.current.kind === "trailer" ? null : Store.getResume(ctx2.current.type, ctx2.current.id, ctx2.current.season, ctx2.current.episode);
+      const resumable = Boolean(saved && saved.duration && saved.position / saved.duration < 0.95);
+      const resumeAt = opts.resumeDirect && resumable && saved.position > 5 ? Number(saved.position) : 0;
+      ctx2.current.resumeChoice = !opts.resumeDirect && resumable && saved.position > 30 ? saved : null;
+      await attachSource(ctx2.current.url, ctx2.current.urls, resumeAt ? NebulaCore.snapshot(resumeAt, false, ctx2.video.playbackRate) : void 0);
+    }
+    async function attachSource(url, urls, restore) {
+      var _a;
+      ctx2.current.urls = Array.isArray(urls) && urls.length ? urls : url ? [{ name: "Original", url }] : [];
+      if (ctx2.current.type === "movie" && ctx2.current.resumeDirect) ctx2.current.urls = ctx2.current.urls.filter((source) => !source.yearMismatch);
+      const explicit = url ? ctx2.current.urls.find((source) => source.url === url) : null;
+      const explicitEligible = Boolean(
+        explicit && preferPanelSources().includes(explicit) && !((_a = ctx2.current.tried) == null ? void 0 : _a.has(explicit.url)) && (ctx2.current.playbackMode !== "fixed4k" || [0, 2160].includes(NebulaCore.sourceHeight(explicit)))
+      );
+      const owner = ctx2.current;
+      const pending = auto4k() ? best4k() : null, gen = ctx2.sourceGeneration;
+      const best = pending ? await pending : null;
+      if (ctx2.closed || owner !== ctx2.current || gen !== ctx2.sourceGeneration) return;
+      const chosen = best || (explicitEligible ? explicit : ctx2.current.playbackMode === "manual" || ctx2.current.kind === "local" || ctx2.current.kind === "trailer" ? preferPanelSources()[0] : chooseSource());
+      if (ctx2.current.kind === "trailer" && ctx2.current.url && /youtube\.com|youtu\.be/.test(ctx2.current.url)) {
+        Platform.openUrl(ctx2.current.url);
+        toast("Abriendo tr\xE1iler en YouTube\u2026");
+        close2();
+        return;
+      }
+      if (!chosen) {
+        ctx2.dialogs.showSourceDialog();
+        return;
+      }
+      ctx2.current.activeUrl = chosen.url;
+      await playUrl(chosen.url, restore);
+    }
+    async function playUrl(url, restore = NebulaCore.snapshot(0, false, ctx2.video.playbackRate)) {
+      ctx2.cast.clearEnd();
+      ctx2.dialogs.clearTimers();
+      clearWaitingIndicator();
+      clearTimeout(compatSeekTimer);
+      compatSeekTimer = null;
+      cancelReconnect();
+      const generation = ++ctx2.sourceGeneration;
+      destroyStream();
+      Platform.nativeStop();
+      clearTimeout(fixedTimer);
+      ctx2.current.readMbps = null;
+      ctx2.current.lastFragmentUrl = null;
+      ctx2.current.fragmentSamples = [];
+      ctx2.current.compatSeekTarget = null;
+      ctx2.current.compatibility = null;
+      ctx2.current.mediaInfo = null;
+      ctx2.current.chapterIntro = null;
+      ctx2.current.probePromise = null;
+      ctx2.current.playbackUrl = null;
+      ctx2.current.dataReceived = false;
+      ctx2.current.hasPlayed = false;
+      lastSeekAt = 0;
+      ctx2.current.lastMediaRecovery = 0;
+      ctx2.current.syncPending = false;
+      ctx2.current.userAudio = false;
+      ctx2.current.syncToken = {};
+      ctx2.current.compatAttempted = false;
+      ctx2.current.compatVideoTranscoded = false;
+      ctx2.current.activeUrl = url;
+      ctx2.playback.begin(restore);
+      setState("loading");
+      ctx2.current.pending = { ...restore, generation };
+      ctx2.controls.setPlayIcon();
+      ctx2.current.hlsRetries = 0;
+      document.getElementById("pDialog").classList.add("hidden");
+      ctx2.controls.setStage("Buscando la fuente\u2026", true);
+      ctx2.controls.setLoading(true);
+      if (Platform.isTizen && /^magnet:/i.test(url)) {
+        const fail = (error) => {
+          if (generation !== ctx2.sourceGeneration || ctx2.closed) return;
+          stopMkv();
+          stopPeerSession();
+          return handleSourceError(error);
+        };
+        try {
+          if (!Platform.torrents) throw Error("WebRTC no disponible");
+          ctx2.controls.setStage("Conectando con pares P2P\u2026");
+          ctx2.current.playbackUrl = url;
+          document.querySelector("#pQuality span").textContent = currentKindLabel();
+          peerSession = window.NebulaTorrents.open(url, (file) => {
+            if (generation !== ctx2.sourceGeneration || ctx2.closed || !peerSession) return;
+            peerSession.file = file;
+            if (!seekMkv(Number(restore.position) || 0, 0)) fail(Error("Formato no compatible"));
+          }, fail);
+        } catch (error) {
+          return fail(error);
+        }
+        return;
+      }
+      let resolved;
+      try {
+        resolved = Number(restore == null ? void 0 : restore.position) > 30 ? await Platform.resolveVideo(url, Number(restore.position)) : await Platform.resolveVideo(url);
+        if (generation !== ctx2.sourceGeneration || ctx2.closed) {
+          if (resolved.leaseId) Platform.releaseVideo(resolved.leaseId).catch(() => {
+          });
+          return;
+        }
+        if (!resolved.ok) throw new Error(resolved.error || "No se pudo resolver la fuente");
+      } catch (error) {
+        if (generation !== ctx2.sourceGeneration || ctx2.closed) return;
+        return handleSourceError(error);
+      }
+      ctx2.controls.setStage(Number(restore == null ? void 0 : restore.position) > 1 ? resumeStage(Number(restore.position)) : "Cargando video\u2026");
+      url = resolved.url;
+      ctx2.current.leaseId = resolved.leaseId || null;
+      ctx2.current.playbackUrl = url;
+      if (Platform.isTizen && resolved.localMedia) {
+        const id = resolved.leaseId;
+        peerSession = { file: resolved.localMedia, close: () => Platform.releaseVideo(id).catch(() => {
+        }) };
+        document.querySelector("#pQuality span").textContent = currentKindLabel();
+        if (!seekMkv(Number(restore.position) || 0, 0)) {
+          stopPeerSession();
+          return handleSourceError(Error("Formato no compatible con Samsung"));
+        }
+        return;
+      }
+      ctx2.current.probePromise = !/\.m3u8($|[?#])/i.test(url) && !/\.mpd($|[?#])/i.test(url) ? ctx2.audio.inspectAudio(url, generation).catch(() => {
+      }) : null;
+      document.querySelector("#pQuality span").textContent = currentKindLabel();
+      if (/\.mpd($|[?#])/i.test(url)) {
+        toast("Esta fuente DASH necesita un reproductor externo");
+        return handleSourceError();
+      }
+      if (/\.m3u8($|[?#])/i.test(url)) {
+        const nativeHls = Platform.isIos && ctx2.video.canPlayType("application/vnd.apple.mpegurl") !== "";
+        if (nativeHls || !window.Hls || !window.Hls.isSupported()) {
+          ctx2.video.src = url;
+        } else {
+          const adaptive = ctx2.current.playbackMode === "auto";
+          hls = new Hls({
+            enableWorker: true,
+            lowLatencyMode: false,
+            // Empieza a descargar en la posición guardada (antes bajaba desde el minuto 0 y luego saltaba).
+            startPosition: Number(restore == null ? void 0 : restore.position) > 1 ? Number(restore.position) : -1,
+            startFragPrefetch: true,
+            // 45 s de búfer (90 s de tope) y 20 s hacia atrás: más margen ante cortes sin agotar la cuota de MSE en 4K.
+            maxBufferLength: 45,
+            maxMaxBufferLength: 90,
+            maxBufferSize: 90 * 1e3 * 1e3,
+            backBufferLength: 20,
+            // Solo en Auto: no pedir variantes mayores que la ventana ni insistir con fotogramas perdidos.
+            capLevelToPlayerSize: adaptive,
+            capLevelOnFPSDrop: adaptive,
+            // La estimación de la reproducción anterior evita arrancar siempre en la calidad más baja.
+            ...bandwidthEstimate > 0 ? { abrEwmaDefaultEstimate: bandwidthEstimate } : {},
+            fragLoadPolicy: {
+              default: {
+                maxTimeToFirstByteMs: 1e4,
+                maxLoadTimeMs: ctx2.current.playbackMode === "fixed4k" ? 45e3 : 25e3,
+                timeoutRetry: { maxNumRetry: 3, retryDelayMs: 0, maxRetryDelayMs: 0 },
+                errorRetry: { maxNumRetry: 4, retryDelayMs: 500, maxRetryDelayMs: 4e3, backoff: "exponential" }
+              }
+            }
+          });
+          hls.on(Hls.Events.ERROR, (_e, d) => {
+            if (generation !== ctx2.sourceGeneration || ctx2.closed || !d.fatal) return;
+            ctx2.current.hlsRetries = (ctx2.current.hlsRetries || 0) + 1;
+            if (d.type === Hls.ErrorTypes.NETWORK_ERROR) {
+              if (ctx2.current.hlsRetries > 3 || /manifest|levelEmpty/i.test(String(d.details || ""))) return handleSourceError(Error("network " + d.details));
+              clearTimeout(ctx2.current.hlsRetryTimer);
+              ctx2.current.hlsRetryTimer = setTimeout(() => {
+                if (generation === ctx2.sourceGeneration && !ctx2.closed && hls) hls.startLoad();
+              }, 1e3 * 2 ** (ctx2.current.hlsRetries - 1));
+            } else if (d.type === Hls.ErrorTypes.MEDIA_ERROR) {
+              if (ctx2.current.hlsRetries > 3) return handleSourceError(Error("codec " + d.details));
+              const now = Date.now();
+              if (ctx2.current.lastMediaRecovery && now - ctx2.current.lastMediaRecovery < 3e3) hls.swapAudioCodec();
+              ctx2.current.lastMediaRecovery = now;
+              hls.recoverMediaError();
+            } else {
+              handleSourceError(Error(String(d.details || "hls")));
+            }
+          });
+          hls.on(Hls.Events.FRAG_BUFFERED, () => {
+            if (generation !== ctx2.sourceGeneration || ctx2.closed) return;
+            clearTimeout(ctx2.current.hlsRetryTimer);
+            ctx2.current.hlsRetries = 0;
+          });
+          hls.on(Hls.Events.FRAG_LOADED, (_event, data) => {
+            var _a, _b, _c, _d;
+            if (generation !== ctx2.sourceGeneration || ctx2.closed) return;
+            const stats = data.stats || ((_a = data.frag) == null ? void 0 : _a.stats);
+            const elapsed = (((_b = stats == null ? void 0 : stats.loading) == null ? void 0 : _b.end) || 0) - (((_c = stats == null ? void 0 : stats.loading) == null ? void 0 : _c.start) || 0);
+            if (elapsed > 0 && stats.loaded > 0) {
+              ctx2.current.fragmentSamples.push({ bytes: stats.loaded, ms: elapsed });
+              ctx2.current.fragmentSamples = ctx2.current.fragmentSamples.slice(-4);
+              ctx2.current.readMbps = ctx2.current.fragmentSamples.reduce((n, s) => n + s.bytes, 0) * 8 / ctx2.current.fragmentSamples.reduce((n, s) => n + s.ms, 0) / 1e3;
+            }
+            ctx2.current.lastFragmentUrl = ((_d = data.frag) == null ? void 0 : _d.url) || null;
+          });
+          hls.on(Hls.Events.MANIFEST_PARSED, () => {
+            if (generation !== ctx2.sourceGeneration || ctx2.closed) return;
+            capHlsForPanel();
+            if (ctx2.current.playbackMode === "fixed4k" || ctx2.current.lockedLevel) {
+              const wanted = ctx2.current.lockedLevel;
+              const index = wanted ? hls.levels.findIndex((level) => level.height === wanted.height && level.bitrate === wanted.bitrate) : fixedHlsLevel();
+              if (index < 0) return handleSourceError(Error("No est\xE1 disponible la resoluci\xF3n elegida"));
+              hls.startLevel = index;
+              hls.loadLevel = index;
+            }
+            ctx2.controls.buildQualityMenu();
+            ctx2.audio.restoreAudioPreference();
+            ctx2.audio.buildAudioMenu();
+            if (shouldPlay()) ctx2.video.play().catch(() => {
+            });
+          });
+          hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, ctx2.audio.buildAudioMenu);
+          hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, ctx2.audio.buildAudioMenu);
+          hls.on(Hls.Events.LEVEL_SWITCHED, () => {
+            if (generation !== ctx2.sourceGeneration || ctx2.closed) return;
+            document.querySelector("#pQuality span").textContent = currentKindLabel();
+            if (ctx2.current.playbackMode === "fixed4k" && !ctx2.video.paused) checkFixedResolution();
+          });
+          hls.loadSource(url);
+          hls.attachMedia(ctx2.video);
+        }
+      } else {
+        ctx2.video.src = url;
+        ctx2.video.load();
+      }
+      if (ctx2.current.resumeChoice) ctx2.dialogs.showResumeDialog(ctx2.current.resumeChoice);
+      else if (shouldPlay()) {
+        watchStartup();
+        ctx2.video.play().catch(() => {
+        });
+      }
+    }
+    async function handleSourceError(error, { backup = null } = {}) {
+      var _a, _b;
+      clearNoDataTimer();
+      clearTimeout(startupTimer);
+      if (!ctx2.current || !ctx2.current.activeUrl || ctx2.closed || ctx2.current.castPending || ctx2.cast.state.connected) return;
+      if (ctx2.current.recovering || reconnect || ctx2.playback.state === "error") return;
+      ctx2.current.recovering = true;
+      const request = ctx2.current, restore = capture();
+      ctx2.current.errorKind = NebulaCore.classifyPlaybackError(error);
+      playbackErrors.push({ at: Date.now(), kind: ctx2.current.errorKind, source: ctx2.current.urls.findIndex((s) => s.url === ctx2.current.activeUrl) });
+      if (playbackErrors.length > 20) playbackErrors.shift();
+      try {
+        if (waitForConnection(restore)) return;
+        if (!ctx2.current.compatibility && !ctx2.current.compatAttempted && !ctx2.current.mediaInfo && ctx2.current.probePromise && ["unsupported", "unknown"].includes(ctx2.current.errorKind)) {
+          const gen2 = ctx2.sourceGeneration;
+          await ctx2.current.probePromise.catch(() => {
+          });
+          if (ctx2.closed || ctx2.current !== request || gen2 !== ctx2.sourceGeneration) return;
+        }
+        if (!backup && !ctx2.current.compatibility && !ctx2.current.compatAttempted && ((_a = ctx2.current.mediaInfo) == null ? void 0 : _a.audio.length) && !(auto4k() && ctx2.current.errorKind === "network" && isTorrent(ctx2.current.urls.find((s) => s.url === ctx2.current.activeUrl)))) {
+          ctx2.current.compatAttempted = true;
+          return await ctx2.audio.compatibleAudio(((_b = ctx2.current.mediaInfo.audio.find((track) => track.default)) == null ? void 0 : _b.index) ?? ctx2.current.mediaInfo.audio[0].index, restore.position, restore);
+        }
+        if (ctx2.current.lockedSource) return ctx2.dialogs.showSourceDialog();
+        ctx2.current.tried = ctx2.current.tried || /* @__PURE__ */ new Set();
+        ctx2.current.tried.add(ctx2.current.activeUrl);
+        const allowLower = Boolean(ctx2.video && ctx2.video.readyState >= 2) && (ctx2.current.errorKind === "network" || ctx2.current.errorKind === "timeout");
+        const pending = !backup && auto4k() ? best4k() : null;
+        const gen = ctx2.sourceGeneration;
+        const best = backup || (pending ? await pending : null);
+        if (ctx2.closed || ctx2.current !== request || gen !== ctx2.sourceGeneration) return;
+        const next = best || (ctx2.current.playbackMode === "manual" ? ctx2.current.urls.find((source) => compatibleSource(source) && !ctx2.current.tried.has(source.url)) : chooseSource(allowLower));
+        if (next) {
+          toast(ctx2.current.playbackMode === "auto" ? "Ajustando la calidad\u2026" : `Probando ${next.name || "otra fuente"}`);
+          ctx2.current.activeUrl = next.url;
+          ctx2.current.hlsRetries = 0;
+          request.recovering = false;
+          return await playUrl(next.url, restore);
+        }
+        ctx2.dialogs.showSourceDialog();
+      } finally {
+        request.recovering = false;
+      }
+    }
+    function isPaused() {
+      var _a, _b;
+      if (ctx2.cast.state.connected) return ctx2.cast.state.playerState !== "PLAYING";
+      return (((_a = ctx2.current) == null ? void 0 : _a.pending) || ((_b = ctx2.current) == null ? void 0 : _b.castPending)) && !ctx2.current.resumeChoice ? ctx2.playback.intent.paused : ctx2.video.paused;
+    }
+    function togglePlay() {
+      if (ctx2.closed || ctx2.current.resumeChoice || ctx2.playback.state === "error") return;
+      if (ctx2.cast.state.connected) {
+        ctx2.cast.command(isPaused() ? "play" : "pause");
+        return;
+      }
+      setPaused(!isPaused());
+    }
+    function setPaused(pause) {
+      ctx2.playback.wantPaused(pause);
+      if (reconnect) reconnect.restore.paused = pause;
+      if (!pause && ctx2.current.castEnd) {
+        ctx2.cast.clearEnd();
+        if (ctx2.current.compatibility) {
+          ctx2.audio.compatibleAudio(ctx2.current.compatibility.audio, 0);
+          return;
+        }
+        if (ctx2.current.pending) ctx2.current.pending.position = 0;
+        else ctx2.video.currentTime = 0;
+      }
+      if (pause) {
+        clearNoDataTimer();
+        clearTimeout(startupTimer);
+        ctx2.video.pause();
+        if (ctx2.current.pending) setState("paused");
+      } else if (ctx2.current.playbackUrl && !reconnect && !preparingAudio() && !ctx2.current.castPending && !ctx2.cast.state.connected) {
+        watchStartup();
+        ctx2.video.play().catch(() => {
+        });
+      }
+      ctx2.controls.setPlayIcon();
+    }
+    function seekTo(time) {
+      var _a, _b, _c, _d;
+      ctx2.cast.clearEnd();
+      lastSeekAt = Date.now();
+      if (ctx2.current) {
+        const intro = NebulaCore.introRange(Store.getSkip(ctx2.current.type, ctx2.current.id, ctx2.current.season, ctx2.current.episode)) || ctx2.current.chapterIntro;
+        if (intro && time < intro.end - 1.5) ctx2.current.introDismissed = false;
+        if (ctx2.current.remoteRecap && time < ctx2.current.remoteRecap.end - 1.5) ctx2.current.recapDismissed = false;
+        if (ctx2.current.remoteOutro && time < ctx2.current.remoteOutro.end - 1.5) ctx2.current.outroDismissed = false;
+      }
+      if (ctx2.cast.state.connected) {
+        ctx2.cast.command("seek", Math.max(0, Math.min(duration() || time, time)));
+      } else if (((_a = ctx2.current) == null ? void 0 : _a.compatibility) || preparingAudio()) {
+        const dur = duration();
+        const target = Number.isFinite(dur) && dur > 0 ? Math.max(0, Math.min(dur, time)) : Math.max(0, time);
+        const gen = ctx2.sourceGeneration;
+        const audioIdx = ((_b = ctx2.current.pending) == null ? void 0 : _b.preparingAudio) ?? ctx2.current.compatibility.audio;
+        ctx2.current.compatSeekTarget = { position: target, generation: gen };
+        onTimeUpdate();
+        clearTimeout(compatSeekTimer);
+        compatSeekTimer = setTimeout(() => {
+          var _a2;
+          compatSeekTimer = null;
+          if (!ctx2.closed && ctx2.sourceGeneration === gen && (((_a2 = ctx2.current) == null ? void 0 : _a2.compatibility) || preparingAudio())) {
+            ctx2.audio.compatibleAudio(audioIdx, target);
+          }
+        }, 280);
+      } else if (mkv && (!mkv.attached || !Array.from({ length: ctx2.video.buffered.length }, (_, i) => i).some((i) => ctx2.video.buffered.start(i) <= time && ctx2.video.buffered.end(i) > time))) {
+        seekMkv(time);
+      } else if ((_c = ctx2.current) == null ? void 0 : _c.pending) {
+        ctx2.current.pending.position = time;
+        applyPending();
+      } else {
+        if (Platform.isTizen && !hls) {
+          const from = ctx2.video.seeking && ((_d = ctx2.current.tizenSeek) == null ? void 0 : _d.generation) === ctx2.sourceGeneration ? ctx2.current.tizenSeek.from : ctx2.video.currentTime;
+          ctx2.current.tizenSeek = { from, target: time, generation: ctx2.sourceGeneration };
+          ctx2.controls.showUi();
+        }
+        ctx2.video.currentTime = time;
+      }
+    }
+    function seekBy(s) {
+      var _a, _b, _c, _d;
+      const dur = duration();
+      const base = mkv && !mkv.attached ? mkv.target : ((_b = (_a = ctx2.current) == null ? void 0 : _a.compatSeekTarget) == null ? void 0 : _b.generation) === ctx2.sourceGeneration ? ctx2.current.compatSeekTarget.position : ((_d = (_c = ctx2.current) == null ? void 0 : _c.pending) == null ? void 0 : _d.generation) === ctx2.sourceGeneration ? ctx2.current.pending.position : position();
+      if (Number.isFinite(dur) && dur > 0) seekTo(Math.max(0, Math.min(dur, base + s)));
+      else seekTo(Math.max(0, base + s));
+    }
+    function onTimeUpdate() {
+      var _a, _b;
+      if (ctx2.closed || !ctx2.current || ctx2.current.castEnd) return;
+      const d = duration() || 0;
+      const t = ((_a = ctx2.controls.seekGesture) == null ? void 0 : _a.generation) === ctx2.sourceGeneration ? ctx2.controls.seekGesture.target : (((_b = ctx2.current.compatSeekTarget) == null ? void 0 : _b.generation) === ctx2.sourceGeneration ? ctx2.current.compatSeekTarget.position : position()) || 0;
+      ctx2.controls.renderTimeline(t, d);
+      const skipBtn = document.getElementById("pSkipIntro");
+      loadIntroMarkers();
+      const sk = activeIntroMarker();
+      if (sk && sk === ctx2.current.remoteOutro && sk.start > d / 2 && ctx2.profilePlayback() && Store.settings.autoSkipCredits === true && !ctx2.video.paused && !ctx2.video.seeking && !ctx2.cast.state.connected) {
+        skipIntro();
+        return;
+      }
+      if (sk && sk !== ctx2.current.remoteOutro && sk !== ctx2.current.remoteRecap && ctx2.profilePlayback() && Store.settings.autoSkipIntro === true && !ctx2.video.paused && !ctx2.video.seeking && !ctx2.cast.state.connected && sk.end < d) {
+        skipIntro();
+        return;
+      }
+      if (sk) {
+        const label = sk === ctx2.current.remoteOutro ? "Saltar cierre" : sk === ctx2.current.remoteRecap ? "Saltar resumen" : "Saltar intro";
+        skipBtn.textContent = label;
+        skipBtn.setAttribute("aria-label", label);
+        skipBtn.title = label + " (I)";
+      }
+      if (sk) skipBtn.classList.remove("hidden");
+      else skipBtn.classList.add("hidden");
+      ctx2.dialogs.syncNextCard(t, d);
+      if (Date.now() - (saveTimer || 0) > 15e3) {
+        saveTimer = Date.now();
+        savePosition(false);
+      }
+    }
+    function onProgress() {
+      if (ctx2.closed || preparingAudio()) return;
+      ctx2.current.dataReceived = true;
+      const interrupted = ctx2.current.hasPlayed && noDataTimer !== null;
+      clearNoDataTimer();
+      if (interrupted) watchInterruption();
+      try {
+        const v = ctx2.video.buffered;
+        if (v.length && ctx2.video.duration) {
+          const percent = Math.min(100, Math.max(0, v.end(v.length - 1) / ctx2.video.duration * 100));
+          document.getElementById("pSeekBuffered").style.width = percent + "%";
+        }
+      } catch {
+      }
+    }
+    function savePosition(final) {
+      var _a, _b, _c;
+      if (ctx2.closed || !ctx2.current || ctx2.current.kind === "trailer" || ctx2.current.resumeChoice || ctx2.current.libraryRevision !== Store.libraryRevision) return;
+      if (((_a = ctx2.current.castEnd) == null ? void 0 : _a.saved) || ctx2.current.pending && !ctx2.cast.state.connected && !ctx2.current.castEnd) return;
+      const total = duration(), at = position();
+      if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(at)) return;
+      if (ctx2.current.castEnd) ctx2.current.castEnd.saved = true;
+      if (final && at / total > 0.85) {
+        Store.markWatched(ctx2.current.type, ctx2.current.id, {
+          title: ctx2.current.title,
+          poster: ctx2.current.poster,
+          kind: ctx2.current.mediaKind || ctx2.current.kind,
+          tmdbId: ctx2.current.tmdbId,
+          year: ctx2.current.year,
+          source: ctx2.current.type === "local" ? ctx2.current.activeUrl : void 0
+        });
+        if (ctx2.current.season && !Store.isEpisodeWatched(ctx2.current.type, ctx2.current.id, ctx2.current.season, ctx2.current.episode)) {
+          Store.toggleWatchedEpisode(ctx2.current.type, ctx2.current.id, ctx2.current.season, ctx2.current.episode);
+        }
+        if (ctx2.current.type !== "tv") {
+          Store.removeResume(ctx2.current.type, ctx2.current.id, ctx2.current.season, ctx2.current.episode);
+          return;
+        }
+      }
+      Store.saveResume(ctx2.current.type, ctx2.current.id, {
+        type: ctx2.current.type,
+        id: ctx2.current.id,
+        title: ctx2.current.title,
+        poster: ctx2.current.poster,
+        source: ctx2.current.activeUrl,
+        kind: ctx2.current.mediaKind || ctx2.current.kind,
+        position: at,
+        duration: total,
+        season: ctx2.current.season || 0,
+        episode: ctx2.current.episode || 0,
+        tmdbId: ctx2.current.tmdbId,
+        year: ctx2.current.year,
+        nextSeason: (_b = ctx2.current.nextEpisode) == null ? void 0 : _b.season,
+        nextNumber: (_c = ctx2.current.nextEpisode) == null ? void 0 : _c.episode,
+        fast: !final
+      });
+    }
+    function onEnded() {
+      if (ctx2.closed || !ctx2.current || preparingAudio() || ctx2.cast.state.connected || ctx2.current.castPending || ctx2.current.castEnd) return;
+      const d = duration(), t = position();
+      if (d > 60 && t > 5 && t < d - 45 && t < d * 0.92) {
+        savePosition(false);
+        setState("paused");
+        if (typeof App !== "undefined" && App.toast) App.toast("La fuente se interrumpi\xF3 antes de terminar. Pulsa reproducir para continuar.");
+        ctx2.controls.showUi();
+        return;
+      }
+      setState("ended");
+      savePosition(true);
+      if (ctx2.current.nextEpisode && desktopPlayer()) {
+        ctx2.current.nextCardDismissed = false;
+        ctx2.dialogs.showNextCard();
+      } else if (ctx2.current.nextEpisode && Store.settings.autoPlayNext) ctx2.dialogs.showNextEpisodeDialog();
+    }
+    function wireVideoEvents() {
+      var _a;
+      window.addEventListener("online", resumeConnection);
+      window.addEventListener("beforeunload", () => savePosition(true));
+      document.addEventListener("mousemove", ctx2.controls.showUi);
+      window.addEventListener("keydown", () => {
+        var _a2, _b;
+        if (!ctx2.closed && ((_b = (_a2 = document.body) == null ? void 0 : _a2.classList) == null ? void 0 : _b.contains("platform-tv")) && !ctx2.ui.classList.contains("hide-ui")) ctx2.controls.scheduleHide();
+      }, true);
+      ctx2.video.addEventListener("click", togglePlay);
+      ctx2.video.addEventListener("dblclick", () => Platform.toggleFullscreen());
+      ctx2.video.addEventListener("timeupdate", onTimeUpdate);
+      ctx2.video.addEventListener("progress", onProgress);
+      ctx2.video.addEventListener("play", () => {
+        if (ctx2.closed) return;
+        if (ctx2.cast.state.connected || ctx2.current.castPending || ctx2.current.castEnd) {
+          ctx2.video.pause();
+          return;
+        }
+        ctx2.controls.setPlayIcon();
+        ctx2.controls.showUi();
+      });
+      ctx2.video.addEventListener("pause", () => {
+        var _a2;
+        if (ctx2.closed || ctx2.current.castEnd || ctx2.cast.state.connected) return;
+        clearWaitingIndicator();
+        if (ctx2.playback.intent.paused) {
+          clearNoDataTimer();
+          clearTimeout(startupTimer);
+          ctx2.controls.setLoading(false);
+          setState("paused");
+          saveTimer = Date.now();
+          savePosition(false);
+        }
+        ctx2.controls.setPlayIcon();
+        ctx2.controls.showUi();
+        (_a2 = Store.flushProgress) == null ? void 0 : _a2.call(Store);
+      });
+      ctx2.video.addEventListener("ended", onEnded);
+      ctx2.video.addEventListener("error", () => {
+        var _a2, _b, _c, _d;
+        if (ctx2.closed || !ctx2.current || preparingAudio() || ctx2.current.castEnd || ctx2.cast.state.connected) return;
+        if (mkv == null ? void 0 : mkv.attached) return mkv.failed();
+        const code = (_a2 = ctx2.video.error) == null ? void 0 : _a2.code;
+        if (hls && code === 3 && (ctx2.current.hlsRetries || 0) < 3) {
+          ctx2.current.hlsRetries = (ctx2.current.hlsRetries || 0) + 1;
+          ctx2.current.lastMediaRecovery = Date.now();
+          hls.recoverMediaError();
+          return;
+        }
+        if (ctx2.current.compatibility && !ctx2.current.compatVideoTranscoded && (code === 3 || code === 4) && ["h264", "hevc", "av1", "vp9"].includes((_d = (_c = (_b = ctx2.current.compatibility.info) == null ? void 0 : _b.video) == null ? void 0 : _c[0]) == null ? void 0 : _d.codec)) {
+          ctx2.current.compatVideoTranscoded = true;
+          const retryUrl = new URL(ctx2.current.compatibility.url);
+          retryUrl.searchParams.set("transcode", "1");
+          ctx2.video.src = retryUrl.href;
+          ctx2.video.load();
+          if (shouldPlay()) ctx2.video.play().catch(() => {
+          });
+          return;
+        }
+        handleSourceError(Error(code === 2 ? "network media error" : code === 3 || code === 4 ? "codec o format no soportado" : "media error " + (code || "")));
+      });
+      ctx2.video.addEventListener("waiting", () => {
+        var _a2, _b;
+        if (ctx2.cast.state.connected || ctx2.closed || ctx2.current.castPending || ctx2.playback.intent.paused || reconnect || preparingAudio()) return;
+        if (((_a2 = ctx2.current) == null ? void 0 : _a2.activeUrl) && ((_b = window.navigator) == null ? void 0 : _b.onLine) === false && ctx2.current.kind !== "local") {
+          handleSourceError(Error("network"));
+          return;
+        }
+        clearTimeout(startupTimer);
+        watchInterruption();
+        const active = ctx2.current.urls.find((s) => s.url === ctx2.current.activeUrl);
+        const stalled4k = auto4k() && isTorrent(active) && NebulaCore.sourceHeight(active) === 2160 && ctx2.video.readyState >= 1;
+        const before = position(), generation = ctx2.sourceGeneration;
+        startupTimer = setTimeout(() => {
+          if (!watchingLocally(generation) || position() > before + 1 || stalled4k && ctx2.video.seeking) return;
+          handleSourceError(Error("Tiempo de espera de red agotado"));
+        }, stalled4k ? 15e3 : 3e4);
+        if (document.getElementById("playerLayer").classList.contains("starting")) {
+          ctx2.controls.setLoading(true);
+          setState("loading");
+        } else {
+          const recentSeek = ctx2.video.seeking || Date.now() - lastSeekAt < 1200;
+          scheduleWaitingIndicator(recentSeek ? 950 : 650);
+        }
+      });
+      ctx2.video.addEventListener("playing", () => {
+        if (ctx2.closed || preparingAudio() || ctx2.cast.state.connected || ctx2.current.castPending || ctx2.current.castEnd) return;
+        if (mkv == null ? void 0 : mkv.attached) clearTimeout(mkv.timer);
+        ctx2.current.hasPlayed = true;
+        clearNoDataTimer();
+        clearWaitingIndicator();
+        checkFixedResolution();
+        clearTimeout(startupTimer);
+        ctx2.controls.setStage(void 0, false);
+        ctx2.controls.setLoading(false);
+        setState("playing");
+        ctx2.subtitles.restoreSubtitles();
+        ctx2.subtitles.prepareAutomaticSubtitles();
+      });
+      ctx2.video.addEventListener("seeking", () => {
+        if (!ctx2.closed && !preparingAudio() && !ctx2.current.castEnd && !ctx2.cast.state.connected) {
+          clearNoDataTimer();
+          lastSeekAt = Date.now();
+          setState("seeking");
+        }
+      });
+      ctx2.video.addEventListener("seeked", () => {
+        var _a2, _b;
+        const seek = (_a2 = ctx2.current) == null ? void 0 : _a2.tizenSeek;
+        if (!seek || ctx2.video.seeking) return;
+        ctx2.current.tizenSeek = null;
+        if (ctx2.closed || seek.generation !== ctx2.sourceGeneration || Math.abs(ctx2.video.currentTime - seek.from) > 0.5) return;
+        if (Math.abs(ctx2.video.currentTime - seek.target) < 3) return;
+        if (!mkv && seekMkv(seek.target)) return;
+        toast(((_b = ctx2.current.urls) == null ? void 0 : _b.length) > 1 ? "No se pudo saltar. Prob\xE1 otra fuente en Calidad." : "No se pudo cambiar de posici\xF3n en esta fuente.");
+      });
+      ctx2.video.addEventListener("seeked", () => {
+        if ((mkv == null ? void 0 : mkv.attached) && ctx2.video.readyState >= 2) clearTimeout(mkv.timer);
+        if (ctx2.closed || preparingAudio() || ctx2.current.castEnd || ctx2.cast.state.connected || mkv && !mkv.attached) return;
+        clearWaitingIndicator();
+        if (!document.getElementById("playerLayer").classList.contains("starting")) ctx2.controls.setLoading(false);
+        setState(ctx2.video.paused ? "paused" : "playing");
+        saveTimer = Date.now();
+        savePosition(false);
+      });
+      ctx2.video.addEventListener("canplay", () => {
+        if (ctx2.closed || preparingAudio() || ctx2.current.castEnd) return;
+        clearWaitingIndicator();
+        if (!document.getElementById("playerLayer").classList.contains("starting")) ctx2.controls.setLoading(false);
+        applyPending();
+      });
+      ctx2.video.addEventListener("loadedmetadata", () => {
+        if (ctx2.closed || preparingAudio() || ctx2.current.castEnd) return;
+        ctx2.audio.notifyMetadataReady();
+        clearNoDataTimer();
+        ctx2.current.dataReceived = true;
+        document.querySelector("#pQuality span").textContent = currentKindLabel();
+        ctx2.audio.restoreAudioPreference();
+        ctx2.audio.buildAudioMenu();
+        ctx2.subtitles.applySubStyle();
+        applyPending();
+      });
+      for (const event of ["addtrack", "removetrack", "change"]) (_a = ctx2.video.audioTracks) == null ? void 0 : _a.addEventListener(event, ctx2.audio.buildAudioMenu);
+    }
+    function cancelPending2() {
+      openingToken++;
+      pendingOpenKey = null;
+    }
+    function close2() {
+      var _a, _b;
+      cancelPending2();
+      if (ctx2.closed) return;
+      cancelReconnect();
+      ctx2.controls.seekGesture = null;
+      ctx2.subtitles.closeSubtitleStyleEditor();
+      ctx2.dialogs.clearTimers();
+      clearTimeout(fixedTimer);
+      clearWaitingIndicator();
+      clearTimeout(compatSeekTimer);
+      compatSeekTimer = null;
+      if (ctx2.current) ctx2.current.compatSeekTarget = null;
+      measurementAbort == null ? void 0 : measurementAbort.abort();
+      savePosition(true);
+      (_a = Store.flushProgress) == null ? void 0 : _a.call(Store);
+      ctx2.controls.clearHideTimer();
+      clearTimeout((_b = ctx2.current) == null ? void 0 : _b.hlsRetryTimer);
+      ctx2.controls.hideDeferred = false;
+      ctx2.dialogs.hideNextCard();
+      document.getElementById("playerLayer").classList.remove("ui-idle");
+      ctx2.controls.setStage("Preparando la reproducci\xF3n\u2026", false);
+      ctx2.video.removeAttribute("poster");
+      Platform.releaseVideo().catch(() => {
+      });
+      ctx2.sourceGeneration++;
+      ctx2.closed = true;
+      ctx2.playback.close();
+      setState("closed");
+      ctx2.subtitles.destroyTracks();
+      if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {
+      });
+      Platform.exitFullscreen();
+      Platform.castStop();
+      Platform.nativeStop();
+      ctx2.controls.setLoading(false);
+      ctx2.controls.hideAllMenus();
+      saveTimer = 0;
+      destroyStream();
+      ctx2.current = null;
+      document.getElementById("playerLayer").classList.add("hidden");
+      document.getElementById("pDialog").classList.add("hidden");
+    }
+    return {
+      get hls() {
+        return hls;
+      },
+      get mkv() {
+        return mkv;
+      },
+      get reconnect() {
+        return reconnect;
+      },
+      playbackErrors,
+      position,
+      duration,
+      isMovie4k,
+      capture,
+      preparingAudio,
+      shouldPlay,
+      setState,
+      cancelReconnect,
+      clearNoDataTimer,
+      clearWaitingIndicator,
+      clearPlaybackTimers,
+      scheduleWaitingIndicator,
+      watchStartup,
+      destroyHlsOnly,
+      destroyStream,
+      setMode,
+      seekMkv,
+      open: open2,
+      attachSource,
+      playUrl,
+      handleSourceError,
+      isPaused,
+      togglePlay,
+      setPaused,
+      seekTo,
+      seekBy,
+      skipIntro,
+      onTimeUpdate,
+      savePosition,
+      wireVideoEvents,
+      cancelPending: cancelPending2,
+      close: close2
+    };
+  }
+
+  // packages/player/src/index.js
+  var ctx = {
+    video: null,
+    ui: null,
+    current: null,
+    closed: true,
+    sourceGeneration: 0,
+    playback: NebulaCore.createPlaybackState(),
+    profilePlayback() {
+      return ctx.current && ctx.current.libraryRevision === Store.libraryRevision && ctx.current.kind !== "local" && ctx.current.kind !== "trailer";
+    }
+  };
+  ctx.subtitles = createSubtitlesController(ctx);
+  ctx.cast = createCastController(ctx);
+  ctx.audio = createAudioController(ctx);
+  ctx.dialogs = createDialogsController(ctx);
+  ctx.controls = createControlsController(ctx);
+  ctx.engine = createPlaybackEngine(ctx);
+  function init() {
+    ctx.video = document.getElementById("videoEl");
+    ctx.ui = document.getElementById("playerUi");
+    ctx.controls.wireControls();
+    ctx.engine.wireVideoEvents();
+    ctx.cast.wireStatus();
+  }
+  var open = (...args) => ctx.engine.open(...args);
+  var close = () => ctx.engine.close();
+  var cancelPending = () => ctx.engine.cancelPending();
+  var isPlaying = () => ctx.video && !ctx.video.paused && !ctx.video.ended;
+  var loadSubtitleFromUrl = (...args) => ctx.subtitles.loadSubtitleFromUrl(...args);
+  return __toCommonJS(index_exports);
+})();
