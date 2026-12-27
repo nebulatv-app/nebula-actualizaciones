@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-27T22:21:20.083135+00:00",
+  "sourceApk": {
+    "package": "com.dvex.movp",
+    "versionCode": 90363,
+    "versionName": "17.5",
+    "baseUrl": "https://api.appsxploit.dev",
+    "certSha1": "BA89250E17180469CBB5CC9DFA087AE59FD7E008"
+  },
+  "direct": {
+    "proofPrefix": "MOVP-PRIVATE-CONTENT-V3\nlibraries-v1\n",
+    "proofA": "2afbcadd37ea1ae89bfb76eed3a7972c9cf7dd418401bf62e423108ad5fb7806",
+    "shareVlc": "b04e5719f3f0d3acd0c61d0e10384ae99d9881d449880c9cb06856b61ae4dcdb",
+    "shareMpv": "435bdfa79333e0d959bd6a2aedd2030bd932f83eb8b290628ac15b75b26cb17f"
+  },
+  "nebula": {
+    "workerBase": "https://movp-firestore-proxy.developerxploit.workers.dev",
+    "resolverUrl": "https://yandex-rescuer.developerxploit.workers.dev/api/get-yandex-link",
+    "firestoreDocBase": "https://firestore.googleapis.com/v1/projects/dev-movieplus/databases/(default)/documents/tv/",
+    "identityToolkitBase": "https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=",
+    "apkPackage": "com.dvex.movp",
+    "resolverAppVersion": "16.9",
+    "resolverAppVersionCode": "90315",
+    "workerHost": "movp-firestore-proxy.developerxploit.workers.dev",
+    "clientVersionCode": 90363,
+    "apkCertSha1": "BA89250E17180469CBB5CC9DFA087AE59FD7E008",
+    "movp2Path": "/v2/playback"
+  },
+  "catalog": {
+    "releaseId": "1798353874203",
+    "filename": "items_up_r1798353874203.json.gz",
+    "compressedSha256": "3f61ad8ff28d78a040550321a0fc08845f895b6194a5d866ed8c0445d60c47fa",
+    "uncompressedSha256": "d4f5e58b05da4a46687f8d5c5a4c1bbe9cba671a3532fe4b267dc29ed73da7ed",
+    "mirrors": [
+      "https://raw.githubusercontent.com/nebulatv-app/nebula-actualizaciones/main/perfil-fuente/items_up_r1798353874203.json.gz",
+      "https://raw.githubusercontent.com/dev-mplus01/mplus01T/main/db/list/items_up_r1798353874203.json.gz",
+      "https://api.appsdevxp.com/db/items_up_r1798353874203.json.gz",
+      "https://developerxploit.com/app/db/items_up_r1798353874203.json.gz"
+    ],
+    "rokuFilename": "items_up_r1798353874203.roku.json",
+    "rokuSha256": "34263af374cfd3a0fa988622cdd27bb8fe5e9e4dc93b05bd28374b9f53529fd6",
+    "rokuSize": 5780314
+  },
+  "profileHash": "c341b8ae77b358b8674c1c5b82da2f723cd510cf708837b1e6ac897482d009ee",
+  "profileId": "fuente-17.5-90363-c341b8ae77b3"
+}
