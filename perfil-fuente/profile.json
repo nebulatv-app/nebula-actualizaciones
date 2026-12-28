@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-27T22:21:20.083135+00:00",
+  "generatedAt": "2026-12-28T06:45:03.493609+00:00",
   "sourceApk": {
     "package": "com.dvex.movp",
     "versionCode": 90363,
@@ -28,20 +28,20 @@
     "movp2Path": "/v2/playback"
   },
   "catalog": {
-    "releaseId": "1798353874203",
-    "filename": "items_up_r1798353874203.json.gz",
-    "compressedSha256": "3f61ad8ff28d78a040550321a0fc08845f895b6194a5d866ed8c0445d60c47fa",
-    "uncompressedSha256": "d4f5e58b05da4a46687f8d5c5a4c1bbe9cba671a3532fe4b267dc29ed73da7ed",
+    "releaseId": "1798436739486",
+    "filename": "items_up_r1798436739486.json.gz",
+    "compressedSha256": "bf806e4051951c4d65bfb8489e63a5afd561fa5154464ca984fd3188642c4a3f",
+    "uncompressedSha256": "8b407b8551bec25d6cde6846df0aa1622e9a4827f3df496c8ce986f8b32ad97a",
     "mirrors": [
-      "https://raw.githubusercontent.com/nebulatv-app/nebula-actualizaciones/main/perfil-fuente/items_up_r1798353874203.json.gz",
-      "https://raw.githubusercontent.com/dev-mplus01/mplus01T/main/db/list/items_up_r1798353874203.json.gz",
-      "https://api.appsdevxp.com/db/items_up_r1798353874203.json.gz",
-      "https://developerxploit.com/app/db/items_up_r1798353874203.json.gz"
+      "https://raw.githubusercontent.com/nebulatv-app/nebula-actualizaciones/main/perfil-fuente/items_up_r1798436739486.json.gz",
+      "https://raw.githubusercontent.com/dev-mplus01/mplus01T/main/db/list/items_up_r1798436739486.json.gz",
+      "https://api.appsdevxp.com/db/items_up_r1798436739486.json.gz",
+      "https://developerxploit.com/app/db/items_up_r1798436739486.json.gz"
     ],
-    "rokuFilename": "items_up_r1798353874203.roku.json",
-    "rokuSha256": "34263af374cfd3a0fa988622cdd27bb8fe5e9e4dc93b05bd28374b9f53529fd6",
-    "rokuSize": 5780314
+    "rokuFilename": "items_up_r1798436739486.roku.json",
+    "rokuSha256": "c2c7ce04d619f831c0f8da8613d924100bcb02130ac74cde65c43ff463a08231",
+    "rokuSize": 5807685
   },
-  "profileHash": "c341b8ae77b358b8674c1c5b82da2f723cd510cf708837b1e6ac897482d009ee",
-  "profileId": "fuente-17.5-90363-c341b8ae77b3"
+  "profileHash": "ff0db6a59b81e1115de1ccbd961bc25edec58bae3a05c8e13bd9db8d826f542b",
+  "profileId": "fuente-17.5-90363-ff0db6a59b81"
 }
