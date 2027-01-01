@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2027-01-01T07:00:33.649019+00:00",
+  "generatedAt": "2027-01-01T13:48:51.524928+00:00",
   "sourceApk": {
     "package": "com.dvex.movp",
     "versionCode": 90363,
@@ -16,12 +16,12 @@
   },
   "nebula": {
     "workerBase": "https://movp-firestore-proxy.developerxploit.workers.dev",
-    "resolverUrl": "https://yandex-rescuer.developerxploit.workers.dev/api/get-yandex-link",
+    "resolverUrl": "https://yandex.appsxploit.dev/api/get-yandex-link",
     "firestoreDocBase": "https://firestore.googleapis.com/v1/projects/dev-movieplus/databases/(default)/documents/tv/",
     "identityToolkitBase": "https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=",
     "apkPackage": "com.dvex.movp",
-    "resolverAppVersion": "16.9",
-    "resolverAppVersionCode": "90315",
+    "resolverAppVersion": "17.5",
+    "resolverAppVersionCode": "90363",
     "workerHost": "movp-firestore-proxy.developerxploit.workers.dev",
     "clientVersionCode": 90363,
     "apkCertSha1": "BA89250E17180469CBB5CC9DFA087AE59FD7E008",
@@ -42,6 +42,6 @@
     "rokuSha256": "f03155b13fb2e95a92dca229da5338a764577e30c31d2cf5dc32f6a366d00b2f",
     "rokuSize": 5822806
   },
-  "profileHash": "e51750454763e69e2410364f506e5bee396468e7c466297bf6d4663fc7154e3b",
-  "profileId": "fuente-17.5-90363-e51750454763"
+  "profileHash": "b1854e182a041089575a8a5629c835d2a94cb888e14a724a58cab6bd0b306979",
+  "profileId": "fuente-17.5-90363-b1854e182a04"
 }
